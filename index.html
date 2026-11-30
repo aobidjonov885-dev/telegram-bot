@@ -104,14 +104,7 @@ button.x { background: none; border: 0; color: var(--bad); padding: 2px 0; font-
 textarea { width: 100%; min-height: 78px; resize: vertical; padding: 12px 14px; border-radius: 20px; border: 1px solid var(--line);
   background: var(--field); color: var(--fg); font: inherit; box-shadow: inset 0 2px 8px rgba(0,0,0,.12); }
 textarea::placeholder { color: var(--hint); }
-input, select { width: 100%; padding: 12px 14px; border-radius: 20px; border: 1px solid var(--line); margin-top: 8px;
-  background: var(--field); color: var(--fg); font: inherit; box-shadow: inset 0 2px 8px rgba(0,0,0,.12); }
-input::placeholder { color: var(--hint); }
-.roles { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
-.roles .btn.on { color: #fff; background: linear-gradient(145deg, color-mix(in srgb, var(--tint) 80%, white 12%), color-mix(in srgb, var(--tint) 52%, transparent)); }
-#accform { margin-top: 14px; }
-#accform h3 { margin: 0 0 6px; font-size: 16px; }
-button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; }
+button:focus-visible, textarea:focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; }
 .note { white-space: pre-line; margin: 8px 0 0; font-size: 14px; color: var(--hint); }
 #rstat { display: block; margin-bottom: 6px; }
 #auth { text-align: center; padding: 48px 12px; color: var(--hint); }
@@ -176,40 +169,7 @@ body[data-view="voqealar"] section[data-tab="voqealar"] { display: block; }
 
     <section class="glass" data-tab="akkauntlar">
       <h2>Akkauntlar</h2>
-      <small id="slots"></small>
       <ul id="accs"></ul>
-      <div id="accform">
-        <button class="btn pri" id="accnew">🔑 Akkaunt qo'shish</button>
-        <div id="accbox" hidden>
-          <h3 id="acctitle">Yangi akkaunt</h3>
-          <div id="accs1">
-            <small>Rol:</small>
-            <div class="roles" id="roles">
-              <button type="button" class="btn" data-role="sniper">🎯 Sniper</button>
-              <button type="button" class="btn" data-role="post">📣 Avto post</button>
-              <button type="button" class="btn" data-role="both">🎯📣 Ikkalasi</button>
-            </div>
-            <input id="f_api_id" inputmode="numeric" placeholder="api_id" autocomplete="off">
-            <input id="f_api_hash" placeholder="api_hash (32 ta belgi)" autocomplete="off" autocapitalize="none" spellcheck="false">
-            <input id="f_phone" type="tel" placeholder="+998901234567" autocomplete="off">
-            <small style="display:block;margin-top:6px">api_id va api_hash: my.telegram.org → API development tools (shu akkaunt raqami bilan kiring).</small>
-            <button class="btn pri" id="accsend">Kod yuborish</button>
-          </div>
-          <div id="accs2" hidden>
-            <small>Telegramga kelgan kodni yozing:</small>
-            <input id="f_code" inputmode="numeric" placeholder="12345" autocomplete="one-time-code">
-            <button class="btn pri" id="acccode">Tasdiqlash</button>
-            <button class="btn" id="accresend" hidden>🔁 Kodni boshqa usulda yuborish (SMS/qo'ng'iroq)</button>
-          </div>
-          <div id="accs3" hidden>
-            <small>Bu akkauntda 2 bosqichli parol yoqilgan:</small>
-            <input id="f_pw" type="password" placeholder="Parol" autocomplete="off">
-            <button class="btn pri" id="accpw">Kirish</button>
-          </div>
-          <div class="btns"><button type="button" class="btn" id="acccancel">Bekor qilish</button></div>
-        </div>
-        <p class="note" id="accnote" role="status" aria-live="polite"></p>
-      </div>
     </section>
 
     <section class="glass" data-tab="blok">
@@ -282,7 +242,7 @@ function ago(s) {
 
 const LBL = { check: "Username tekshirish", resolve: "Akkaunt qidirish", claim: "Kanal ochish", post: "Guruhga yozish" };
 const PAUSE = { ban: "Ban", mute: "Mute", warn: "Ogohlantirish", slow: "Sekin rejim", write: "Yozish taqiqlangan", left: "Guruhdan chiqarilgan" };
-let skew = 0, running = false, reloading = false, lastSlots = null, accRole = null;
+let skew = 0, running = false, reloading = false;
 const nowS = () => Date.now() / 1000 + skew;
 const pad = n => String(n).padStart(2, "0");
 
@@ -428,17 +388,9 @@ function render(s) {
     bk.append(li);
   }
 
-  lastSlots = s.slots;
-  if (s.slots) {
-    $("slots").textContent = "Akkauntlar: " + s.accs.length + "/" + s.slots.max + ". 🎯 Sniper: " + s.slots.sniper[0] + "/" + s.slots.sniper[1] +
-      ", 📣 Avto post: " + s.slots.post[0] + "/" + s.slots.post[1] + ".";
-    $("accnew").hidden = !$("accbox").hidden;
-    $("accnew").disabled = !Object.values(s.slots.free).some(Boolean);
-    for (const b of document.querySelectorAll("#roles .btn")) b.disabled = !s.slots.free[b.dataset.role];
-  }
   const accs = $("accs");
   accs.replaceChildren();
-  if (!s.accs.length) accs.append(h("p", "empty", "Akkaunt yo'q. Pastdagi 🔑 tugma orqali qo'shing."));
+  if (!s.accs.length) accs.append(h("p", "empty", "Akkaunt yo'q. Botda 🔑 tugmasi orqali qo'shing."));
   for (const a of s.accs) {
     const li = h("li");
     const bl = Object.entries(a.blocks);
@@ -524,70 +476,6 @@ async function unblock(id) {
   try { await api("/api/bl/unblock", { id: String(id) }); } catch (e) { $("bnote").textContent = e.message; }
   await load();
 }
-
-// ---------- akkaunt qo'shish ----------
-function accStep(n) {
-  for (const i of [1, 2, 3]) $("accs" + i).hidden = i !== n;
-}
-function accReset() {
-  $("accbox").hidden = true;
-  $("accnew").hidden = false;
-  for (const id of ["f_api_id", "f_api_hash", "f_phone", "f_code", "f_pw"]) $(id).value = "";
-  accRole = null;
-  for (const b of document.querySelectorAll("#roles .btn")) b.classList.remove("on");
-  accStep(1);
-}
-async function accCall(path, body, btn) {
-  $("accnote").textContent = "";
-  btn.disabled = true;
-  try { return await api(path, body); }
-  catch (e) { $("accnote").textContent = e.message === "auth" ? "Avtorizatsiya xatosi" : e.message; return null; }
-  finally { btn.disabled = false; }
-}
-$("accnew").onclick = () => {
-  $("accnote").textContent = "";
-  $("accbox").hidden = false;
-  $("accnew").hidden = true;
-  accStep(1);
-};
-for (const b of document.querySelectorAll("#roles .btn")) b.onclick = () => {
-  accRole = b.dataset.role;
-  for (const x of document.querySelectorAll("#roles .btn")) x.classList.toggle("on", x === b);
-};
-$("accsend").onclick = async () => {
-  if (!accRole) { $("accnote").textContent = "Avval rolni tanlang."; return; }
-  const r = await accCall("/api/acc/start", {
-    role: accRole, api_id: $("f_api_id").value.trim(),
-    api_hash: $("f_api_hash").value.trim(), phone: $("f_phone").value.trim(),
-  }, $("accsend"));
-  if (r) { $("f_api_hash").value = ""; accStep(2); accWhere(r); }
-};
-function accWhere(r) {
-  $("accnote").textContent = "Kod yuborildi: " + r.where + ".";
-  $("accresend").hidden = !r.can_resend;
-}
-$("accresend").onclick = async () => {
-  const r = await accCall("/api/acc/resend", {}, $("accresend"));
-  if (r) accWhere(r);
-};
-async function accFinished(r) {
-  if (!r) return;
-  if (r.step === "password") { accStep(3); $("accnote").textContent = ""; return; }
-  if (r.step === "done") { accReset(); $("accnote").textContent = "✅ Ulandi: " + r.label; await load(); }
-}
-$("acccode").onclick = async () => {
-  await accFinished(await accCall("/api/acc/code", { code: $("f_code").value.trim() }, $("acccode")));
-};
-$("accpw").onclick = async () => {
-  const r = await accCall("/api/acc/password", { password: $("f_pw").value }, $("accpw"));
-  if (r) $("f_pw").value = "";
-  await accFinished(r);
-};
-$("acccancel").onclick = async () => {
-  try { await api("/api/acc/cancel", {}); } catch (e) {}
-  accReset();
-  $("accnote").textContent = "";
-};
 
 const TABS = ["kuzatuv", "guruhlar", "akkauntlar", "blok", "voqealar"];
 function showTab(name) {

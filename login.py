@@ -79,15 +79,15 @@ if ROLE not in ("sniper", "post", "both"):
     sys.exit("Rol: sniper, post yoki both bo'lishi kerak. Masalan: python login.py acc2 post")
 
 _known = set(read_accounts()) | ({"sniper"} if os.path.exists("sniper.session") else set())
-if session not in _known and len(_known) >= 5:
-    sys.exit("Limit: ko'pi bilan 5 ta akkaunt (istalgan rolda).")
+if session not in _known and len(_known) >= 6:
+    sys.exit("Limit: ko'pi bilan 6 ta akkaunt (4 ta sniper + 2 ta avto post).")
 _roles = {s: (m.get("role") if isinstance(m, dict) else "both") or "both" for s, m in read_accounts().items()}
 _n_s = sum(r in ("sniper", "both") for k, r in _roles.items() if k != session)
 _n_p = sum(r in ("post", "both") for k, r in _roles.items() if k != session)
-if ROLE in ("sniper", "both") and _n_s >= 5:
-    sys.exit("Sniper o'rinlari to'lgan (5/5).")
-if ROLE in ("post", "both") and _n_p >= 5:
-    sys.exit("Avto post o'rinlari to'lgan (5/5).")
+if ROLE in ("sniper", "both") and _n_s >= 4:
+    sys.exit("Sniper o'rinlari to'lgan (4/4).")
+if ROLE in ("post", "both") and _n_p >= 2:
+    sys.exit("Avto post o'rinlari to'lgan (2/2).")
 
 API_ID, API_HASH = get_creds(session)
 
