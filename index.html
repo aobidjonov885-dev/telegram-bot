@@ -2,33 +2,36 @@
 <html lang="uz">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Kuzatuv</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@200..800&display=swap" rel="stylesheet">
 <style>
 :root {
-  --bg: #070a14; --fg: #f3f5ff; --hint: rgba(243,245,255,.62);
+  --bg: #060b1a; --fg: #f1f4fb; --hint: rgba(241,244,251,.62);
   --glass-a: rgba(255,255,255,.17); --glass-b: rgba(255,255,255,.05);
   --edge: rgba(255,255,255,.24); --spec: rgba(255,255,255,.8);
   --line: rgba(255,255,255,.12); --shadow: rgba(0,0,0,.38);
-  --field: rgba(255,255,255,.08);
-  --ok: #5ee9a0; --warn: #ffcc66; --bad: #ff7a8a; --tint: #5f9bff;
-  --b1: #5b5bf0; --b2: #19c3d9; --b3: #f0509b;
+  --field: rgba(255,255,255,.08); --hl: rgba(255,255,255,.2);
+  --ok: #5ee9a0; --warn: #ff9f43; --bad: #ff7a8a; --tint: #f5c542; --on-tint: #16120a;
+  --b1: #7d8799; --b2: #f5c542; --b3: #cfd6e6;
   color-scheme: dark;
 }
 :root[data-theme="light"] {
-  --bg: #e9eefc; --fg: #10142a; --hint: rgba(16,20,42,.6);
+  --bg: #e8edf7; --fg: #0b1530; --hint: rgba(11,21,48,.6);
   --glass-a: rgba(255,255,255,.68); --glass-b: rgba(255,255,255,.3);
   --edge: rgba(255,255,255,.95); --spec: #fff;
-  --line: rgba(16,20,42,.09); --shadow: rgba(40,50,110,.2);
-  --field: rgba(255,255,255,.55);
-  --ok: #178f55; --warn: #a86d00; --bad: #d03852; --tint: #2d6bff;
-  --b1: #9aa8ff; --b2: #8fe3ee; --b3: #ffb3c9;
+  --line: rgba(11,21,48,.09); --shadow: rgba(30,45,100,.2);
+  --field: rgba(255,255,255,.55); --hl: rgba(255,255,255,.75);
+  --ok: #178f55; --warn: #b8610a; --bad: #d03852; --tint: #c99a00; --on-tint: #16120a;
+  --b1: #c3cad8; --b2: #ffe08a; --b3: #ffffff;
   color-scheme: light;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; background: var(--bg); color: var(--fg); }
-body { font: 16px/1.4 ui-sans-serif, system-ui, -apple-system, "SF Pro Text", "Segoe UI", Roboto, sans-serif; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { font: 16px/1.4 "Manrope", ui-sans-serif, system-ui, -apple-system, "SF Pro Text", "Segoe UI", Roboto, sans-serif; }
 .bg {
   position: fixed; inset: -20%; z-index: -1; pointer-events: none; opacity: .8; filter: blur(34px);
   background:
@@ -38,15 +41,17 @@ body { font: 16px/1.4 ui-sans-serif, system-ui, -apple-system, "SF Pro Text", "S
   animation: drift 30s ease-in-out infinite alternate;
 }
 @keyframes drift { to { transform: translate3d(3%, -2%, 0) scale(1.08) rotate(4deg); } }
-@media (prefers-reduced-motion: reduce) { .bg { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .bg, .glass { animation: none; } .tabs .slider, .btn { transition: none; } }
 
 main { position: relative; max-width: 640px; margin: 0 auto; padding: calc(14px + env(safe-area-inset-top, 0px)) 14px calc(110px + env(safe-area-inset-bottom, 0px)); }
 
 .glass {
   position: relative; border-radius: 28px; padding: 18px; margin-bottom: 14px;
+  animation: rise .55s cubic-bezier(.2,.8,.2,1) both;
   background: linear-gradient(145deg, var(--glass-a), var(--glass-b));
   -webkit-backdrop-filter: blur(20px) saturate(170%); backdrop-filter: blur(20px) saturate(170%);
-  box-shadow: inset 0 1px 0 var(--edge), inset 0 -1px 0 rgba(255,255,255,.06), 0 14px 34px var(--shadow);
+  box-shadow: inset 0 1px 0 var(--edge), inset 0 -1px 0 rgba(255,255,255,.06), inset 0 0 24px rgba(255,255,255,.035),
+    0 2px 6px rgba(0,0,0,.14), 0 18px 42px var(--shadow);
 }
 .glass::before {
   content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none; opacity: .85;
@@ -54,6 +59,13 @@ main { position: relative; max-width: 640px; margin: 0 auto; padding: calc(14px 
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask-composite: exclude;
 }
+.glass::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
+  background:
+    radial-gradient(110% 55% at 12% -8%, var(--hl), transparent 60%),
+    radial-gradient(60% 40% at 100% 100%, rgba(255,255,255,.06), transparent 70%);
+}
+@keyframes rise { from { opacity: 0; transform: translateY(12px) scale(.985); } to { opacity: 1; transform: none; } }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .glass { background: color-mix(in srgb, var(--bg) 82%, white 8%); }
 }
@@ -67,7 +79,7 @@ small { color: var(--hint); font-size: 13px; }
 .hero .head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .hero small { display: block; margin-top: 6px; }
 .track { height: 6px; border-radius: 99px; background: var(--line); overflow: hidden; margin-top: 14px; }
-.track > i { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, var(--tint), var(--b2)); transition: width .5s ease; }
+.track > i { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, var(--tint), var(--b3)); transition: width .5s ease; }
 .track.slim { margin: 8px 0 0; height: 4px; }
 
 ul { list-style: none; margin: 0; padding: 0; }
@@ -94,11 +106,11 @@ button { font: inherit; cursor: pointer; color: var(--fg); }
   background: linear-gradient(145deg, var(--glass-a), var(--glass-b));
   box-shadow: inset 0 1px 0 var(--edge), 0 6px 16px var(--shadow);
   -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
-  transition: transform .15s ease, opacity .15s ease;
+  transition: transform .4s cubic-bezier(.34,1.56,.64,1), opacity .15s ease, box-shadow .2s ease;
 }
-.btn.pri { width: 100%; margin-top: 10px; padding: 13px; font-weight: 600; color: #fff;
+.btn.pri { width: 100%; margin-top: 10px; padding: 13px; font-weight: 600; color: var(--on-tint);
   background: linear-gradient(145deg, color-mix(in srgb, var(--tint) 80%, white 12%), color-mix(in srgb, var(--tint) 52%, transparent)); }
-.btn:active { transform: scale(.97); }
+.btn:active { transform: scale(.93); transition-duration: .12s; box-shadow: inset 0 1px 0 var(--edge), 0 2px 8px var(--shadow); }
 .btn:disabled { opacity: .5; cursor: default; }
 button.x { background: none; border: 0; color: var(--bad); padding: 2px 0; font-size: 13px; }
 textarea { width: 100%; min-height: 78px; resize: vertical; padding: 12px 14px; border-radius: 20px; border: 1px solid var(--line);
@@ -122,8 +134,14 @@ body[data-view="voqealar"] section[data-tab="voqealar"] { display: block; }
   -webkit-backdrop-filter: blur(22px) saturate(180%); backdrop-filter: blur(22px) saturate(180%);
   box-shadow: inset 0 1px 0 var(--edge), 0 12px 30px var(--shadow);
 }
-.tabs button { flex: 1; border: 0; background: none; padding: 10px 2px; border-radius: 999px; font-size: 13px; color: var(--hint); }
-.tabs button.on { color: var(--fg); font-weight: 600; background: var(--field); box-shadow: inset 0 1px 0 var(--edge); }
+.tabs button { position: relative; z-index: 1; flex: 1; border: 0; background: none; padding: 10px 2px; border-radius: 999px; font-size: 13px; color: var(--hint); transition: color .25s ease; }
+.tabs button.on { color: var(--fg); font-weight: 600; }
+.tabs .slider {
+  position: absolute; top: 6px; bottom: 6px; left: 0; width: 0; border-radius: 999px; pointer-events: none;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--tint) 30%, var(--glass-a)), var(--glass-b));
+  box-shadow: inset 0 1px 0 var(--edge), inset 0 -1px 0 rgba(255,255,255,.08), 0 4px 14px var(--shadow);
+  transition: transform .55s cubic-bezier(.34,1.35,.64,1), width .55s cubic-bezier(.34,1.35,.64,1);
+}
 .btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 </style>
 </head>
@@ -167,8 +185,31 @@ body[data-view="voqealar"] section[data-tab="voqealar"] { display: block; }
       <ul id="groups"></ul>
     </section>
 
+    <section class="glass" data-tab="guruhlar">
+      <h2>Guruh qo'shish</h2>
+      <small>Guruh username yoki t.me havolasini yozing (bir nechta bo'lishi mumkin). Akkaunt guruhga oldindan a'zo bo'lishi kerak.</small>
+      <textarea id="gnames" placeholder="@guruh1 t.me/guruh2" aria-label="Guruhlar"></textarea>
+      <button class="btn pri" id="gadd">Guruh qo'shish</button>
+      <p class="note" id="gnote" role="status" aria-live="polite"></p>
+    </section>
+
+    <section class="glass" data-tab="guruhlar">
+      <div class="row">
+        <h2>Akkaunt guruhlari</h2>
+        <button class="btn" id="gimp">📥 Yuklash</button>
+      </div>
+      <small>Akkauntlar a'zo bo'lgan va yozish mumkin bo'lgan, ro'yxatda yo'q guruhlar.</small>
+      <p class="note" id="dnote" role="status" aria-live="polite"></p>
+      <ul id="gdlg"></ul>
+    </section>
+
     <section class="glass" data-tab="akkauntlar">
-      <h2>Akkauntlar</h2>
+      <div class="row">
+        <h2>Akkauntlar</h2>
+        <button class="btn" id="accadd">➕ Akkaunt qo'shish</button>
+      </div>
+      <small>Kod va parol xavfsizlik uchun botning o'zida so'raladi: tugma sizni bot chatiga olib boradi.</small>
+      <p class="note" id="anote" role="status" aria-live="polite"></p>
       <ul id="accs"></ul>
     </section>
 
@@ -193,6 +234,7 @@ body[data-view="voqealar"] section[data-tab="voqealar"] { display: block; }
     </section>
 
     <nav class="tabs" id="tabs">
+      <i class="slider" id="slider"></i>
       <button data-go="kuzatuv">Kuzatuv</button>
       <button data-go="guruhlar">Guruhlar</button>
       <button data-go="akkauntlar">Akkaunt</button>
@@ -209,10 +251,18 @@ const $ = id => document.getElementById(id);
 function applyTheme() {
   const dark = tg && tg.colorScheme ? tg.colorScheme !== "light" : !matchMedia("(prefers-color-scheme: light)").matches;
   document.documentElement.dataset.theme = dark ? "dark" : "light";
-  if (tg) { try { tg.setBackgroundColor(dark ? "#070a14" : "#e9eefc"); tg.setHeaderColor(dark ? "#070a14" : "#e9eefc"); } catch (e) {} }
+  if (tg) { try { tg.setBackgroundColor(dark ? "#060b1a" : "#e8edf7"); tg.setHeaderColor(dark ? "#060b1a" : "#e8edf7"); } catch (e) {} }
 }
 if (tg) { tg.ready(); tg.expand(); tg.onEvent("themeChanged", applyTheme); }
 applyTheme();
+
+for (const ev of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(ev, e => e.preventDefault());
+document.addEventListener("touchmove", e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+// kompyuter: Ctrl + g'ildirak (yoki touchpad chimchilash) va Ctrl +/-/0 klavishlari
+document.addEventListener("wheel", e => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+document.addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && ["+", "-", "=", "_", "0"].includes(e.key)) e.preventDefault();
+});
 
 const HDR = { "Content-Type": "application/json", "X-Init-Data": tg ? tg.initData : "" };
 
@@ -425,9 +475,12 @@ function render(s) {
   }
 }
 
+let BOT = "";
 async function load() {
   try {
-    render(await api("/api/state"));
+    const st = await api("/api/state");
+    BOT = st.bot || BOT;
+    render(st);
     $("auth").hidden = true;
     $("app").hidden = false;
   } catch (e) {
@@ -438,6 +491,81 @@ async function load() {
 async function remove(name) {
   try { await api("/api/remove", { name }); await load(); }
   catch (e) { $("note").textContent = e.message; }
+}
+
+$("accadd").onclick = () => {
+  if (!BOT || !tg) { $("anote").textContent = "Bot nomi aniqlanmadi. Botda 🔑 Akkaunt qo'shish tugmasidan foydalaning."; return; }
+  tg.openTelegramLink("https://t.me/" + BOT + "?start=addacc");
+  setTimeout(() => { try { tg.close(); } catch (e) {} }, 400);
+};
+
+$("gadd").onclick = async () => {
+  const text = $("gnames").value.trim();
+  if (!text) return;
+  $("gadd").disabled = true;
+  $("gnote").textContent = "Tekshirilmoqda...";
+  try {
+    const r = await api("/api/groups/add", { names: text });
+    if (r.added) $("gnames").value = "";
+    $("gnote").textContent = r.lines.join("\n");
+    await load();
+  } catch (e) {
+    $("gnote").textContent = e.message;
+  } finally {
+    $("gadd").disabled = false;
+  }
+};
+
+let DLG = [];
+function renderDlg() {
+  const ul = $("gdlg");
+  ul.replaceChildren();
+  if (!DLG.length) return;
+  const top = h("li", "lim");
+  top.append(h("b", "", DLG.length + " ta guruh topildi"));
+  const all = h("button", "btn", "Hammasini qo'shish");
+  all.onclick = () => importGroups(DLG.map(x => x.id));
+  top.append(all);
+  ul.append(top);
+  for (const x of DLG) {
+    const li = h("li", "lim");
+    const mid = h("div", "mid");
+    mid.append(h("b", "", x.title));
+    const b = h("button", "btn", "Qo'shish");
+    b.onclick = () => importGroups([x.id]);
+    li.append(mid, b);
+    ul.append(li);
+  }
+}
+
+$("gimp").onclick = async () => {
+  $("gimp").disabled = true;
+  $("dnote").textContent = "Yuklanmoqda...";
+  try {
+    const r = await api("/api/groups/dialogs");
+    DLG = r.items;
+    $("dnote").textContent = DLG.length ? "" : "Qo'shish mumkin bo'lgan yangi guruh topilmadi.";
+    renderDlg();
+  } catch (e) {
+    $("dnote").textContent = e.message;
+  } finally {
+    $("gimp").disabled = false;
+  }
+};
+
+async function importGroups(ids) {
+  for (const b of $("gdlg").querySelectorAll("button")) b.disabled = true;
+  $("dnote").textContent = "Qo'shilmoqda...";
+  try {
+    const r = await api("/api/groups/import", { ids });
+    DLG = DLG.filter(x => !r.done.includes(x.id));
+    $("dnote").textContent = r.lines.join("\n");
+    renderDlg();
+    await load();
+  } catch (e) {
+    $("dnote").textContent = e.message;
+    renderDlg();
+  }
 }
 
 $("add").onclick = async () => {
@@ -482,8 +610,23 @@ function showTab(name) {
   if (!TABS.includes(name)) name = "kuzatuv";
   document.body.dataset.view = name;
   for (const b of document.querySelectorAll("#tabs button")) b.classList.toggle("on", b.dataset.go === name);
+  moveSlider();
   window.scrollTo(0, 0);
 }
+let sliderPlaced = false;
+function moveSlider() {
+  const on = document.querySelector("#tabs button.on"), sl = document.getElementById("slider");
+  if (!on || !sl || !on.offsetWidth) return;
+  if (!sliderPlaced) {
+    sl.style.transition = "none";
+    requestAnimationFrame(() => requestAnimationFrame(() => { sl.style.transition = ""; }));
+    sliderPlaced = true;
+  }
+  sl.style.width = on.offsetWidth + "px";
+  sl.style.transform = "translateX(" + on.offsetLeft + "px)";
+}
+try { new ResizeObserver(moveSlider).observe(document.getElementById("tabs")); } catch (e) {}
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(moveSlider);
 for (const b of document.querySelectorAll("#tabs button")) b.onclick = () => showTab(b.dataset.go);
 showTab(new URLSearchParams(location.search).get("tab"));
 
