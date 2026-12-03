@@ -2415,7 +2415,10 @@ async def spambot_check(a):
     return "unknown", text, None
 
 
-async def ask_spam_until(a, why, suggest=None, snippet=""):
+unsure_ask = {}   # {session: oxirgi "tushunarsiz javob" so'ralgan vaqt}
+
+
+async def ask_spam_until(a, why, suggest=None, snippet="", unsure=False):
     """Egasidan so'raydi: cheklov qachongacha? (sana/soat kiritiladi, o'sha kundan yozish boshlanadi)"""
     rows = [
         [InlineKeyboardButton("📅 Sana va soat kiritish", callback_data=f"spq:{a.session}")],
@@ -2427,6 +2430,10 @@ async def ask_spam_until(a, why, suggest=None, snippet=""):
                                              callback_data=f"spu:{a.session}:{int(suggest)}")])
     text = (f"⚠️ {a.label or a.session}: Telegram akkauntni spam deb cheklagan ({why}). "
             "Guruhlarga yozish to'xtatildi.\n\nCheklov qachongacha? Sana va soatni kiriting, o'sha kundan boshlayman.")
+    if unsure:
+        text = (f"❓ {a.label or a.session}: @SpamBot javobini aniq tushuna olmadim.\n\n"
+                "Akkaunt cheklangan bo'lsa, «📅 Sana va soat kiritish» orqali qachongacha ekanini yozing. "
+                "Cheklov bo'lmasa, «▶️ Cheklov yo'q» ni bosing.")
     if snippet:
         text += "\n\n@SpamBot javobi:\n" + snippet[:400]
     log_event(f"⚠️ {a.label or a.session}: spam cheklovi, muddat so'raldi")
@@ -2465,6 +2472,10 @@ async def apply_spam_result(a, state, text, until, why, manual=False):
             await ask_spam_until(a, why, None, text)
     elif manual:
         await notify(app, OWNER_ID, f"⚠️ @SpamBot javobini tushunmadim: {text[:300]}", force=True)
+    elif not a.spam and len(text) > 25 and now - unsure_ask.get(a.session, 0) >= 12 * 3600:
+        # javob "cheklov yo'q" ham emas, tanilgan "cheklangan" ham emas: jim qolmaymiz, egasidan so'raymiz
+        unsure_ask[a.session] = now
+        await ask_spam_until(a, "@SpamBot javobi tushunarsiz", None, text, unsure=True)
 
 
 async def spam_probe(a, manual=False, why="@SpamBot javobi"):
