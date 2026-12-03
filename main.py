@@ -2547,6 +2547,18 @@ async def start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     )
 
 
+async def stop_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    """Joriy jarayonni (akkaunt qo'shish, matn kiritish va h.k.) bekor qilib, asosiy menyuga qaytaradi."""
+    ud = ctx.user_data
+    busy = bool(ud.get("mode") or ud.get("lc"))
+    await drop_login(ud, full=True)
+    ud.clear()
+    await update.message.reply_text(
+        "⏹ Jarayon to'xtatildi. Asosiy menyuga qaytdingiz." if busy else "Hozir bajarilayotgan jarayon yo'q. Asosiy menyu:",
+        reply_markup=menu(),
+    )
+
+
 def acc_lines():
     items = list(accs.values())
     if not items:
@@ -3622,9 +3634,13 @@ async def section_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 async def setup_ui(application):
     """Chap ko'k menyu: har bir bo'lim alohida buyruq (faqat egasi ko'radi)."""
     try:
-        await application.bot.set_my_commands(
-            [BotCommand(c, d) for c, d in COMMANDS], scope=BotCommandScopeChat(chat_id=OWNER_ID)
-        )
+        # "/" ro'yxatida faqat ikkita buyruq qoladi
+        short = [BotCommand("start", "Botni ishga tushirish va menyu"), BotCommand("stop", "Jarayonni to'xtatib, menyuga qaytish")]
+        await application.bot.set_my_commands(short, scope=BotCommandScopeChat(chat_id=OWNER_ID))
+        try:
+            await application.bot.delete_my_commands()   # eski umumiy ro'yxat bo'lsa, tozalanadi
+        except Exception:
+            pass
         if WEB_ON:
             # Pastdagi chap tugma (xabar yozish maydoni yonidagi "Menu") web sahifani to'g'ridan-to'g'ri ochadi
             await application.bot.set_chat_menu_button(
@@ -3697,6 +3713,7 @@ app = (
 )
 OWNER_ONLY = filters.User(user_id=OWNER_ID) & filters.ChatType.PRIVATE
 app.add_handler(CommandHandler("start", start, filters=OWNER_ONLY))
+app.add_handler(CommandHandler("stop", stop_cmd, filters=OWNER_ONLY))
 app.add_handler(CommandHandler(list(SECTIONS), section_cmd, filters=OWNER_ONLY))
 app.add_handler(CallbackQueryHandler(on_button))   # ichida egasi tekshiriladi
 app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND & OWNER_ONLY, handle))
