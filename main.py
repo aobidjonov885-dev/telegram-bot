@@ -1036,13 +1036,34 @@ async def auth_step(update: Update, ctx: ContextTypes.DEFAULT_TYPE, mode):
             await drop_login(ud)
             await msg.reply_text(f"Juda ko'p urinish. {fmt_wait(e.seconds)}dan keyin qayta urining.")
             return
+        except errors.PhoneNumberFloodError:
+            await drop_login(ud)
+            await msg.reply_text(
+                "Bu raqamga juda ko'p kod so'ralgan, Telegram vaqtincha to'sdi. "
+                "Kamida 24-48 soat hech narsa qilmang, keyin bitta marta urining."
+            )
+            return
+        except errors.PhoneNumberBannedError:
+            await drop_login(ud)
+            await msg.reply_text("Bu raqam Telegram tomonidan bloklangan. Boshqa (haqiqiy SIM) raqam bilan urining.")
+            return
         except Exception as e:
             await drop_login(ud)
             await msg.reply_text(f"Xato: {type(e).__name__}")
             return
         secure(session + ".session")
         ud.update(phone=phone, hash=sent.phone_code_hash, mode="code")
+        _kind = type(getattr(sent, "type", None)).__name__
+        _where = {
+            "SentCodeTypeApp": "📲 Kod shu raqam bilan kirilgan Telegram ilovasidagi rasmiy «Telegram» chatiga yuborildi (SMS emas). Chatni qo'lda oching.",
+            "SentCodeTypeSms": "💬 Kod SMS bilan yuborildi.",
+            "SentCodeTypeCall": "📞 Kod qo'ng'iroq orqali aytiladi.",
+            "SentCodeTypeFlashCall": "📞 Flash-qo'ng'iroq orqali yuborildi.",
+            "SentCodeTypeMissedCall": "📞 Javobsiz qo'ng'iroq raqamining oxirgi raqamlari kod bo'ladi.",
+            "SentCodeTypeEmailCode": "✉️ Kod email'ga yuborildi.",
+        }.get(_kind, f"Yuborish usuli: {_kind}")
         await msg.reply_text(
+            f"{_where}\n\n"
             "Kod yuborildi ✅\n\n"
             "Kodni raqamlar orasiga bo'sh joy qo'yib yuboring, masalan:\n"
             "1 2 3 4 5\n\n"
@@ -3177,6 +3198,11 @@ async def api_state(request):
     return web.json_response({
         "now": now,
         "bot": BOT_USERNAME,
+        "stats": dict(stats),
+        "hourly": {"used": sum(1 for a in accs.values() if role_has(a, "post") for t in a.sent if t > now - 3600),
+                   "cap": POST_HOURLY_CAP * len(live("post"))},
+        "settings": {"autojoin": bool(conf.get("autojoin", True)), "auto_drop": bool(conf.get("auto_drop", True)),
+                     "post": bool(posts["on"]), "bl": bool(bl["on"])},
         "max": MAX_WATCH,
         "cycle": cycle_estimate(),
         "watch": [{"name": n, "info": meta.get(n, ""), "t": seen.get(n)} for n in watch],
@@ -3334,6 +3360,32 @@ async def api_group_import(request):
     return web.json_response({"done": done, "lines": lines or ["Hammasi allaqachon qo'shilgan."]})
 
 
+async def api_toggle(request):
+    try:
+        key = str((await request.json()).get("key", ""))
+    except Exception:
+        return web.json_response({"error": "Noto'g'ri so'rov"}, status=400)
+    if key in ("autojoin", "auto_drop"):
+        conf[key] = not conf.get(key, True)
+        save_conf()
+    elif key == "post":
+        if posts["on"]:
+            posts["on"] = False
+        else:
+            if not posts["texts"]:
+                return web.json_response({"error": "Avval botda 📣 Post matni orqali matn qo'shing."}, status=409)
+            if not groups:
+                return web.json_response({"error": "Avval guruh qo'shing."}, status=409)
+            if not live("post"):
+                return web.json_response({"error": "Avval 📣 avto post rolidagi akkaunt qo'shing (🔑)."}, status=409)
+            posts["on"] = True
+            posts["next_cycle"] = 0.0
+        save_posts()
+    else:
+        return web.json_response({"error": "Noma'lum sozlama"}, status=400)
+    return web.json_response({"ok": True})
+
+
 async def api_remove(request):
     try:
         body = await request.json()
@@ -3476,6 +3528,7 @@ def make_web():
         web.post("/api/add", api_add),
         web.post("/api/remove", api_remove),
         web.post("/api/groups/add", api_group_add),
+        web.post("/api/toggle", api_toggle),
         web.get("/api/groups/dialogs", api_group_dialogs),
         web.post("/api/groups/import", api_group_import),
         web.post("/api/recheck", api_recheck),

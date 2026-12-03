@@ -10,23 +10,23 @@
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@200..800&display=swap" rel="stylesheet">
 <style>
 :root {
-  --bg: #060b1a; --fg: #f1f4fb; --hint: rgba(241,244,251,.62);
+  --bg: #020308; --fg: #f2f6ff; --hint: rgba(242,246,255,.6);
   --glass-a: rgba(255,255,255,.17); --glass-b: rgba(255,255,255,.05);
   --edge: rgba(255,255,255,.24); --spec: rgba(255,255,255,.8);
   --line: rgba(255,255,255,.12); --shadow: rgba(0,0,0,.38);
   --field: rgba(255,255,255,.08); --hl: rgba(255,255,255,.2);
-  --ok: #5ee9a0; --warn: #ff9f43; --bad: #ff7a8a; --tint: #f5c542; --on-tint: #16120a;
-  --b1: #7d8799; --b2: #f5c542; --b3: #cfd6e6;
+  --ok: #5ee9a0; --warn: #ffcc66; --bad: #ff7a8a; --tint: #1f4fd8; --on-tint: #fff;
+  --b1: #4aa8ff; --b2: #cfe8ff; --b3: #ffffff;
   color-scheme: dark;
 }
 :root[data-theme="light"] {
-  --bg: #e8edf7; --fg: #0b1530; --hint: rgba(11,21,48,.6);
+  --bg: #eaf1ff; --fg: #0b1530; --hint: rgba(11,21,48,.6);
   --glass-a: rgba(255,255,255,.68); --glass-b: rgba(255,255,255,.3);
   --edge: rgba(255,255,255,.95); --spec: #fff;
   --line: rgba(11,21,48,.09); --shadow: rgba(30,45,100,.2);
   --field: rgba(255,255,255,.55); --hl: rgba(255,255,255,.75);
-  --ok: #178f55; --warn: #b8610a; --bad: #d03852; --tint: #c99a00; --on-tint: #16120a;
-  --b1: #c3cad8; --b2: #ffe08a; --b3: #ffffff;
+  --ok: #178f55; --warn: #b8610a; --bad: #d03852; --tint: #2563eb; --on-tint: #fff;
+  --b1: #9cc9ff; --b2: #ffffff; --b3: #cfe3ff;
   color-scheme: light;
 }
 * { box-sizing: border-box; }
@@ -126,7 +126,9 @@ body[data-view="kuzatuv"] section[data-tab="kuzatuv"],
 body[data-view="guruhlar"] section[data-tab="guruhlar"],
 body[data-view="akkauntlar"] section[data-tab="akkauntlar"],
 body[data-view="blok"] section[data-tab="blok"],
-body[data-view="voqealar"] section[data-tab="voqealar"] { display: block; }
+body[data-view="voqealar"] section[data-tab="voqealar"],
+body[data-view="statistika"] section[data-tab="statistika"],
+body[data-view="sozlamalar"] section[data-tab="sozlamalar"] { display: block; }
 .tabs {
   position: fixed; left: 50%; transform: translateX(-50%); z-index: 5; display: flex; gap: 4px; padding: 6px;
   bottom: calc(14px + env(safe-area-inset-bottom, 0px)); width: min(92vw, 460px); border-radius: 999px;
@@ -134,7 +136,7 @@ body[data-view="voqealar"] section[data-tab="voqealar"] { display: block; }
   -webkit-backdrop-filter: blur(22px) saturate(180%); backdrop-filter: blur(22px) saturate(180%);
   box-shadow: inset 0 1px 0 var(--edge), 0 12px 30px var(--shadow);
 }
-.tabs button { position: relative; z-index: 1; flex: 1; border: 0; background: none; padding: 10px 2px; border-radius: 999px; font-size: 13px; color: var(--hint); transition: color .25s ease; }
+.tabs button { position: relative; z-index: 1; flex: 1; border: 0; background: none; padding: 7px 2px; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px !important; border-radius: 999px; font-size: 13px; color: var(--hint); transition: color .25s ease; }
 .tabs button.on { color: var(--fg); font-weight: 600; }
 .tabs .slider {
   position: absolute; top: 6px; bottom: 6px; left: 0; width: 0; border-radius: 999px; pointer-events: none;
@@ -142,6 +144,28 @@ body[data-view="voqealar"] section[data-tab="voqealar"] { display: block; }
   box-shadow: inset 0 1px 0 var(--edge), inset 0 -1px 0 rgba(255,255,255,.08), 0 4px 14px var(--shadow);
   transition: transform .55s cubic-bezier(.34,1.35,.64,1), width .55s cubic-bezier(.34,1.35,.64,1);
 }
+.topbar { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 999px; z-index: 6; }
+.topbar .brand { flex: 1; font-size: 17px; }
+.ico-btn { width: 40px; height: 40px; border: 0; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(145deg, var(--glass-a), var(--glass-b)); box-shadow: inset 0 1px 0 var(--edge); }
+svg.i { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.drawer { position: absolute; top: 60px; left: 0; min-width: 210px; padding: 8px; border-radius: 22px; display: flex; flex-direction: column; background: color-mix(in srgb, var(--bg) 88%, #fff 6%); box-shadow: inset 0 1px 0 var(--edge), 0 18px 40px var(--shadow); }
+.drawer button { border: 0; background: none; text-align: left; padding: 12px 14px; border-radius: 14px; }
+.drawer button:active { background: var(--field); }
+.title { font-size: 30px; font-weight: 700; margin: 6px 4px 14px; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+.stat, .setting { animation: none; margin: 0; }
+.stat .num { font-size: 40px; font-weight: 700; line-height: 1.1; margin: 12px 0 2px; }
+.sicon { width: 42px; height: 42px; flex: none; border-radius: 14px; display: grid; place-items: center; color: #dff0ff;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--tint) 75%, #000), color-mix(in srgb, var(--tint) 35%, #000));
+  box-shadow: inset 0 1px 0 var(--edge), 0 0 16px color-mix(in srgb, var(--b1) 40%, transparent); }
+.sicon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#toggles { display: flex; flex-direction: column; gap: 12px; margin-bottom: 14px; }
+.setting { display: flex; align-items: center; gap: 14px; }
+.setting .mid { flex: 1; }
+.switch { width: 54px; height: 32px; flex: none; border: 0; border-radius: 99px; position: relative; background: var(--field); box-shadow: inset 0 1px 0 var(--edge); transition: background .3s; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.4); transition: transform .35s cubic-bezier(.34,1.56,.64,1); }
+.switch[aria-pressed="true"] { background: linear-gradient(145deg, var(--b1), var(--tint)); }
+.switch[aria-pressed="true"]::after { transform: translateX(22px); }
 .btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 </style>
 </head>
@@ -150,6 +174,20 @@ body[data-view="voqealar"] section[data-tab="voqealar"] { display: block; }
 <main>
   <p id="auth" hidden>Bu sahifani Telegramdagi bot menyusidan oching.</p>
   <div id="app">
+    <header class="glass topbar">
+      <button class="ico-btn" id="menubtn" aria-label="Menyu"><svg class="i" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+      <b class="brand">Kuzatuv</b>
+      <span class="pill" id="hpill"></span>
+      <nav class="drawer" id="drawer" hidden><button data-go="blok">🚫 Blok ro'yxati</button><button data-go="voqealar">🕘 Voqealar</button></nav>
+    </header>
+    <section data-tab="statistika"><h1 class="title">Statistika</h1><div class="grid" id="stats"></div></section>
+    <section class="glass" data-tab="statistika">
+      <div class="row"><h2>Soatlik post limiti</h2><b id="hpct"></b></div>
+      <div class="track"><i id="hfill"></i></div>
+      <small id="hused"></small>
+    </section>
+    <section class="glass" data-tab="statistika"><h2>Cheklovlar (bugun)</h2><ul id="lims"></ul></section>
+    <section data-tab="sozlamalar"><h1 class="title">Sozlamalar</h1><div id="toggles"></div><p class="note" id="tnote" role="status"></p></section>
     <section class="glass hero" data-tab="kuzatuv">
       <div class="head"><span id="count">0</span><span id="limit">kuzatuvda</span></div>
       <div class="track"><i id="fill"></i></div>
@@ -235,11 +273,11 @@ body[data-view="voqealar"] section[data-tab="voqealar"] { display: block; }
 
     <nav class="tabs" id="tabs">
       <i class="slider" id="slider"></i>
-      <button data-go="kuzatuv">Kuzatuv</button>
-      <button data-go="guruhlar">Guruhlar</button>
-      <button data-go="akkauntlar">Akkaunt</button>
-      <button data-go="blok">Blok</button>
-      <button data-go="voqealar">Voqealar</button>
+      <button data-go="statistika"><svg class="i" viewBox="0 0 24 24"><path d="M18 20V10M12 20V4M6 20v-6"/></svg><span>Statistika</span></button>
+      <button data-go="kuzatuv"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg><span>Kuzatuv</span></button>
+      <button data-go="guruhlar"><svg class="i" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg><span>Guruhlar</span></button>
+      <button data-go="akkauntlar"><svg class="i" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg><span>Akkaunt</span></button>
+      <button data-go="sozlamalar"><svg class="i" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg><span>Sozlamalar</span></button>
     </nav>
   </div>
 </main>
@@ -251,7 +289,7 @@ const $ = id => document.getElementById(id);
 function applyTheme() {
   const dark = tg && tg.colorScheme ? tg.colorScheme !== "light" : !matchMedia("(prefers-color-scheme: light)").matches;
   document.documentElement.dataset.theme = dark ? "dark" : "light";
-  if (tg) { try { tg.setBackgroundColor(dark ? "#060b1a" : "#e8edf7"); tg.setHeaderColor(dark ? "#060b1a" : "#e8edf7"); } catch (e) {} }
+  if (tg) { try { tg.setBackgroundColor(dark ? "#020308" : "#eaf1ff"); tg.setHeaderColor(dark ? "#020308" : "#eaf1ff"); } catch (e) {} }
 }
 if (tg) { tg.ready(); tg.expand(); tg.onEvent("themeChanged", applyTheme); }
 applyTheme();
@@ -475,12 +513,54 @@ function render(s) {
   }
 }
 
+const IC = {
+  send: '<path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/>', zap: '<path d="M13 2 3 14h9l-1 8 10-12h-9z"/>',
+  trophy: '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3"/>',
+  users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/>',
+  bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0"/>',
+  power: '<path d="M18.4 6.6a9 9 0 1 1-12.8 0M12 2v10"/>', shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+  trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>',
+};
+function ico(n) { const e = h("span", "sicon"); e.innerHTML = '<svg viewBox="0 0 24 24">' + IC[n] + "</svg>"; return e; }
+function renderExtra(s) {
+  const st = s.stats || {}, S = s.settings || {};
+  const cards = [["send", st.posts || 0, "Bugun yuborildi"], ["zap", st.checks || 0, "Tekshiruv"],
+    ["trophy", st.claimed || 0, "Egallangan"], ["users", s.groups.filter(g => g.enabled).length + "/" + s.groups.length, "Faol guruhlar"]];
+  const g = $("stats"); g.replaceChildren();
+  for (const [i, n, l] of cards) { const c = h("div", "glass stat"); c.append(ico(i), h("div", "num", String(n)), h("small", "", l)); g.append(c); }
+  const hr = s.hourly || { used: 0, cap: 0 }, pc = hr.cap ? Math.min(100, Math.round(hr.used * 100 / hr.cap)) : 0;
+  $("hused").textContent = hr.cap ? hr.used + " / " + hr.cap + " post (oxirgi soat)" : "Avto post akkaunti yo'q";
+  $("hpct").textContent = pc + "%"; $("hfill").style.width = pc + "%";
+  const L = $("lims"); L.replaceChildren();
+  for (const [k, v] of [["Bloklangan", st.blocks || 0], ["Telegram cheklovi (FloodWait)", st.floods || 0], ["Guruh pauzasi", st.pauses || 0]]) {
+    const li = h("li", "lim"); li.append(h("span", "", k), h("b", "", String(v))); L.append(li);
+  }
+  $("hpill").textContent = "● " + s.accs.filter(a => a.ok).length + "/" + s.accs.length + " akkaunt";
+  const T = $("toggles"); T.replaceChildren();
+  for (const [key, icon, title, desc] of [
+    ["autojoin", "bell", "Avto qo'shilish", "Guruhdagi bot kanalga obuna bo'lishni so'rasa, akkaunt o'zi qo'shiladi (sutkada 10 tagacha)."],
+    ["post", "send", "Avto post", "Matnlarni guruhlarga tsikl bilan avtomatik yuboradi."],
+    ["bl", "shield", "Avto-bloklash", "Kanal ro'yxatidagi mashkalarni avtomatik bloklaydi."],
+    ["auto_drop", "trash", "Faol bo'lsa chiqarish", "Faollashgan username kuzatuvdan avtomatik olib tashlanadi."]]) {
+    const c = h("div", "glass setting"), mid = h("div", "mid"), sw = h("button", "switch");
+    mid.append(h("b", "", title), h("small", "", desc));
+    sw.setAttribute("aria-pressed", String(!!S[key])); sw.setAttribute("aria-label", title);
+    sw.onclick = () => toggle(key);
+    c.append(ico(icon), mid, sw); T.append(c);
+  }
+}
+async function toggle(key) {
+  $("tnote").textContent = "";
+  try { await api(key === "bl" ? "/api/bl/toggle" : "/api/toggle", { key }); await load(); }
+  catch (e) { $("tnote").textContent = e.message; }
+}
 let BOT = "";
 async function load() {
   try {
     const st = await api("/api/state");
     BOT = st.bot || BOT;
     render(st);
+    renderExtra(st);
     $("auth").hidden = true;
     $("app").hidden = false;
   } catch (e) {
@@ -605,9 +685,10 @@ async function unblock(id) {
   await load();
 }
 
-const TABS = ["kuzatuv", "guruhlar", "akkauntlar", "blok", "voqealar"];
+const TABS = ["statistika", "kuzatuv", "guruhlar", "akkauntlar", "blok", "voqealar", "sozlamalar"];
 function showTab(name) {
-  if (!TABS.includes(name)) name = "kuzatuv";
+  if (!TABS.includes(name)) name = "statistika";
+  $("drawer").hidden = true;
   document.body.dataset.view = name;
   for (const b of document.querySelectorAll("#tabs button")) b.classList.toggle("on", b.dataset.go === name);
   moveSlider();
@@ -616,6 +697,7 @@ function showTab(name) {
 let sliderPlaced = false;
 function moveSlider() {
   const on = document.querySelector("#tabs button.on"), sl = document.getElementById("slider");
+  if (sl) sl.style.opacity = on ? 1 : 0;
   if (!on || !sl || !on.offsetWidth) return;
   if (!sliderPlaced) {
     sl.style.transition = "none";
@@ -627,7 +709,8 @@ function moveSlider() {
 }
 try { new ResizeObserver(moveSlider).observe(document.getElementById("tabs")); } catch (e) {}
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(moveSlider);
-for (const b of document.querySelectorAll("#tabs button")) b.onclick = () => showTab(b.dataset.go);
+for (const b of document.querySelectorAll("#tabs button, #drawer button")) b.onclick = () => showTab(b.dataset.go);
+$("menubtn").onclick = () => { $("drawer").hidden = !$("drawer").hidden; };
 showTab(new URLSearchParams(location.search).get("tab"));
 
 (async function loop() {
