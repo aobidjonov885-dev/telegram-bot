@@ -35,7 +35,7 @@ try:
 except ImportError:   # pip install aiohttp
     web = None
 
-logging.basicConfig(level=logging.WARNING)
+logging.basicConfig(level=getattr(logging, os.getenv("LOG_LEVEL", "WARNING").upper(), logging.WARNING))
 log = logging.getLogger("sniper")
 
 TOKEN = os.environ["BOT_TOKEN"]
@@ -386,11 +386,11 @@ def get_creds(session=None):
             c = (cfg.get("creds") or {})[session]
             return int(c["api_id"]), str(c["api_hash"])
         except Exception:
-            pass
+            log.debug("e'tiborsiz xato", exc_info=True)
     try:
         return int(cfg["api_id"]), str(cfg["api_hash"])
     except Exception:
-        pass
+        log.debug("e'tiborsiz xato", exc_info=True)
     try:
         return int(os.environ["API_ID"]), os.environ["API_HASH"]
     except Exception:
@@ -430,11 +430,11 @@ async def remove_acc(session):
             try:
                 await a.client.disconnect()
             except Exception:
-                pass
+                log.debug("e'tiborsiz xato", exc_info=True)
     try:
         os.remove(session + ".session")
     except Exception:
-        pass
+        log.debug("e'tiborsiz xato", exc_info=True)
     if (cfg.get("creds") or {}).pop(session, None) is not None:
         write_json(CFG_FILE, cfg)
     save_accs()
@@ -545,7 +545,7 @@ async def claim_with(a, name):
         try:
             await c(DeleteChannelRequest(res.chats[0]))
         except Exception:
-            pass
+            log.debug("e'tiborsiz xato", exc_info=True)
         raise
     try:
         await c(UpdateUsernameRequest(inp, name))
@@ -553,7 +553,7 @@ async def claim_with(a, name):
         try:
             await c(DeleteChannelRequest(inp))
         except Exception:
-            pass
+            log.debug("e'tiborsiz xato", exc_info=True)
         raise
     return "kanal"
 
@@ -859,7 +859,7 @@ async def wipe(msg):
     try:
         await msg.delete()
     except Exception:
-        pass
+        log.debug("e'tiborsiz xato", exc_info=True)
 
 
 def new_session():
@@ -877,12 +877,12 @@ async def drop_login(ud, full=False):
         try:
             await lc.disconnect()
         except Exception:
-            pass
+            log.debug("e'tiborsiz xato", exc_info=True)
     if sess and sess not in accs:
         try:
             os.remove(sess + ".session")
         except Exception:
-            pass
+            log.debug("e'tiborsiz xato", exc_info=True)
     for k in ("phone", "hash", "lcreds"):
         ud.pop(k, None)
 
@@ -946,22 +946,22 @@ async def finish_login(msg, ctx):
         try:
             await lc.log_out()
         except Exception:
-            pass
+            log.debug("e'tiborsiz xato", exc_info=True)
         try:
             os.remove(session + ".session")
         except Exception:
-            pass
+            log.debug("e'tiborsiz xato", exc_info=True)
         await msg.reply_text(f"Akkauntlar limiti to'ldi ({MAX_ACCOUNTS} ta).", reply_markup=menu())
         return
     if any(a.tg_id == me.id for a in accs.values()):
         try:
             await lc.log_out()
         except Exception:
-            pass
+            log.debug("e'tiborsiz xato", exc_info=True)
         try:
             os.remove(session + ".session")
         except Exception:
-            pass
+            log.debug("e'tiborsiz xato", exc_info=True)
         await msg.reply_text("Bu akkaunt allaqachon qo'shilgan.", reply_markup=menu())
         return
     label = (me.first_name or "").strip()
@@ -1461,13 +1461,13 @@ def gate_targets(msg):
                 if getattr(b, "url", None):
                     urls.append(b.url)
     except Exception:
-        pass
+        log.debug("e'tiborsiz xato", exc_info=True)
     try:
         for ent, _ in (msg.get_entities_text() or []):
             if isinstance(ent, T.MessageEntityTextUrl):
                 urls.append(ent.url)
     except Exception:
-        pass
+        log.debug("e'tiborsiz xato", exc_info=True)
     urls.append(msg.raw_text or "")
     out = []
     for u in urls:
@@ -1489,7 +1489,7 @@ async def autojoin(a, g, msg):
         try:
             labels = " ".join((b.text or "") for row in (msg.buttons or []) for b in row).lower()
         except Exception:
-            pass
+            log.debug("e'tiborsiz xato", exc_info=True)
         if not any(w in text or w in labels for w in GATE_WORDS):
             return
         targets = gate_targets(msg)
@@ -1593,7 +1593,7 @@ def attach_handlers(a):
             if conf.get("autojoin", True):
                 sender = await event.get_sender()
                 if isinstance(sender, T.User) and sender.bot:
-                    asyncio.create_task(autojoin(a, g, msg))
+                    spawn(autojoin(a, g, msg))
         except Exception:
             log.exception("xabar hodisasi")
 
@@ -2687,7 +2687,7 @@ async def do_action(data, msg, ctx):
             try:
                 st = await member_state(a, await a.client.get_input_entity(x["id"]))
             except Exception:
-                pass
+                log.debug("e'tiborsiz xato", exc_info=True)
             if st == "notmember":
                 lines.append(f"❌ {x['title']} — akkaunt a'zo emas")
                 continue
@@ -2938,7 +2938,7 @@ async def handle_watch(update: Update, names):
             try:
                 await msg.edit_text(f"🎯 Kuzatuvga qo'shildi. Ma'lumot: {i}/{len(todo)}...")
             except Exception:
-                pass
+                log.debug("e'tiborsiz xato", exc_info=True)
     await send_chunks(msg, update, [res[n] for n in names])
 
 
@@ -3135,7 +3135,7 @@ async def handle(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
                 )
                 break
             except Exception:
-                pass
+                log.debug("e'tiborsiz xato", exc_info=True)
     if added:
         notes.append(f"🎯 Jami {added} ta username kuzatuvga qo'shildi.")
 
@@ -3181,10 +3181,17 @@ async def handle(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 bg_tasks = set()
 
 
+def _task_done(t):
+    bg_tasks.discard(t)
+    if not t.cancelled() and t.exception():
+        log.error("fon vazifa xatosi: %r", t.exception())
+
+
 def spawn(coro):
     t = asyncio.create_task(coro)
     bg_tasks.add(t)
-    t.add_done_callback(bg_tasks.discard)
+    t.add_done_callback(_task_done)
+    return t
 
 
 async def fill_meta(names):
@@ -3193,7 +3200,7 @@ async def fill_meta(names):
             meta[n] = await describe(n)
 
 
-def verify_init_data(init_data, max_age=86400):
+def verify_init_data(init_data, max_age=6 * 3600):
     """Telegram Web App initData imzosini tekshiradi; to'g'ri bo'lsa foydalanuvchi (dict)."""
     try:
         pairs = dict(parse_qsl(init_data, keep_blank_values=True))
@@ -3366,7 +3373,7 @@ async def api_group_import(request):
             try:
                 st = await member_state(a, await a.client.get_input_entity(x["id"]))
             except Exception:
-                pass
+                log.debug("e'tiborsiz xato", exc_info=True)
             if st == "notmember":
                 lines.append(f"❌ {x['title']}: akkaunt a'zo emas")
                 continue
@@ -3640,7 +3647,7 @@ async def setup_ui(application):
         try:
             await application.bot.delete_my_commands()   # eski umumiy ro'yxat bo'lsa, tozalanadi
         except Exception:
-            pass
+            log.debug("e'tiborsiz xato", exc_info=True)
         if WEB_ON:
             # Pastdagi chap tugma (xabar yozish maydoni yonidagi "Menu") web sahifani to'g'ridan-to'g'ri ochadi
             await application.bot.set_chat_menu_button(
@@ -3700,7 +3707,7 @@ async def post_shutdown(application):
             try:
                 await a.client.disconnect()
             except Exception:
-                pass
+                log.debug("e'tiborsiz xato", exc_info=True)
 
 
 app = (
