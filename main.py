@@ -35,7 +35,7 @@ try:
 except ImportError:   # pip install aiohttp
     web = None
 
-logging.basicConfig(level=getattr(logging, os.getenv("LOG_LEVEL", "WARNING").upper(), logging.WARNING))
+logging.basicConfig(level=logging.WARNING)
 log = logging.getLogger("sniper")
 
 TOKEN = os.environ["BOT_TOKEN"]
@@ -43,7 +43,12 @@ OWNER_ID = int(os.environ["OWNER_ID"])   # bot FAQAT shu foydalanuvchi uchun ish
 
 CHECK_DELAY = 3     # soniya: tekshiruvlar orasida (eng kam; amalda quyidagi kunlik kvota belgilaydi)
 CHECK_QUOTA_DEFAULT = 800   # bir akkaunt sutkada nechta username tekshiradi (Telegram ~1000 dan keyin 23 soatga cheklagan)
-WEB_EVERY = 1800              # soniya: Fragment/t.me veb tekshiruvi oralig'i (Telegram kvotasidan sarflamaydi)
+WEB_EVERY = 60                # soniya: t.me veb tekshiruvi aylanishlari orasidagi pauza (Telegram kvotasidan sarflamaydi)
+FRAG_EVERY = 1800             # soniya: Fragment (sotuv) tekshiruvi oralig'i
+URGENT_DELAYS = (0, 10, 20, 30, 60, 120, 300, 600)   # bo'shagan bo'lishi mumkin: shu pauzalar bilan urinadi
+CLAIM_TEXT = "@obidovich"      # egallangan kanalga yoziladigan post (bo'sh qoldirsangiz yozmaydi)
+URGENT_MAX = 5                # bir vaqtda ko'pi bilan nechta shoshilinch urinish
+URGENT_COOLDOWN = 1800        # bitta username uchun shoshilinch urinishlar orasi
 SNIPER_EVERY = 6 * 3600       # har username shuncha soniyada bir marta tekshiriladi (sozlamalardan o'zgartiriladi)
 CHECK_QUOTA_MIN = 60        # kvota avtomatik pasayganda ham bundan kam bo'lmaydi
 MAX_CHECK = 200     # bir martada nechta username tekshirilsin
@@ -386,11 +391,11 @@ def get_creds(session=None):
             c = (cfg.get("creds") or {})[session]
             return int(c["api_id"]), str(c["api_hash"])
         except Exception:
-            log.debug("e'tiborsiz xato", exc_info=True)
+            pass
     try:
         return int(cfg["api_id"]), str(cfg["api_hash"])
     except Exception:
-        log.debug("e'tiborsiz xato", exc_info=True)
+        pass
     try:
         return int(os.environ["API_ID"]), os.environ["API_HASH"]
     except Exception:
@@ -430,11 +435,11 @@ async def remove_acc(session):
             try:
                 await a.client.disconnect()
             except Exception:
-                log.debug("e'tiborsiz xato", exc_info=True)
+                pass
     try:
         os.remove(session + ".session")
     except Exception:
-        log.debug("e'tiborsiz xato", exc_info=True)
+        pass
     if (cfg.get("creds") or {}).pop(session, None) is not None:
         write_json(CFG_FILE, cfg)
     save_accs()
@@ -545,7 +550,7 @@ async def claim_with(a, name):
         try:
             await c(DeleteChannelRequest(res.chats[0]))
         except Exception:
-            log.debug("e'tiborsiz xato", exc_info=True)
+            pass
         raise
     try:
         await c(UpdateUsernameRequest(inp, name))
@@ -553,8 +558,13 @@ async def claim_with(a, name):
         try:
             await c(DeleteChannelRequest(inp))
         except Exception:
-            log.debug("e'tiborsiz xato", exc_info=True)
+            pass
         raise
+    if CLAIM_TEXT:
+        try:
+            await c.send_message(inp, CLAIM_TEXT)
+        except Exception as e:   # username olindi: post yozilmasa ham kanal qoladi
+            log.warning("@%s: kanalga post yozilmadi: %s", name, e)
     return "kanal"
 
 
@@ -591,6 +601,11 @@ async def claim(name, first=None):
     raise ClaimFailed("hech bir akkaunt bilan egallab bo'lmadi")
 
 
+claim_lock = asyncio.Lock()   # bitta username ikki marta egallanmasin
+urgent = {}        # {username: task}
+urgent_last = {}   # {username: oxirgi shoshilinch urinish vaqti}
+
+
 async def check_one(app, name, a):
     """Bitta usernameni tekshiradi. True: tugadi (keyingisiga o'tamiz); False: boshqa akkaunt bilan qayta urinish."""
     every = iv("sniper_every")
@@ -603,9 +618,12 @@ async def check_one(app, name, a):
             save_conf()
         stats["checks"] += 1
         if free:
-            where = await claim(name, a)
-            stats["claimed"] += 1
-            await drop(name)
+            async with claim_lock:
+                if name not in watch:
+                    return True
+                where = await claim(name, a)
+                stats["claimed"] += 1
+                await drop(name)
             await notify(app, OWNER_ID, f"🎉 @{name} egallandi ({where})!\nt.me/{name}")
     except errors.FloodWaitError as e:
         log.warning("FloodWait (%s): %s soniya", a.session, e.seconds)
@@ -636,6 +654,37 @@ async def check_one(app, name, a):
             seen[name] = time.time() - every + 900   # noma'lum xato: 15 daqiqadan keyin qayta
             log.warning("@%s: %s", name, e)
     return True
+
+
+async def urgent_claim(app, name):
+    """Navbat va kunlik tekis taqsimotni kutmasdan darhol tekshirib egallaydi."""
+    try:
+        for delay in URGENT_DELAYS:
+            await asyncio.sleep(delay)
+            if name not in watch:
+                return
+            now = time.time()
+            ready = sorted((a for a in live("sniper") if a.block["check"] <= now), key=lambda a: a.last["check"])
+            for a in ready:
+                a.last["check"] = max(a.last["check"], time.time())
+                a.n_check += 1
+                if await check_one(app, name, a):
+                    break
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        log.exception("urgent_claim xatosi: @%s", name)
+    finally:
+        urgent.pop(name, None)
+
+
+def start_urgent(app, name):
+    now = time.time()
+    if name in urgent or len(urgent) >= URGENT_MAX or now - urgent_last.get(name, 0.0) < URGENT_COOLDOWN:
+        seen[name] = 0.0   # oddiy navbatda birinchi bo'ladi
+        return
+    urgent_last[name] = now
+    urgent[name] = asyncio.create_task(urgent_claim(app, name))
 
 
 async def sniper_cycle(app):
@@ -677,47 +726,64 @@ async def sniper_loop(app):
             await asyncio.sleep(5)
 
 
-async def web_state(client, name):
-    """Veb holati (kvotasiz): 'sale' (Fragment'da sotuvda), 'acct' (t.me da akkaunt/kanal bor), 'none' (yo'q) yoki None (xato)."""
+async def web_state(client, name, frag=True):
+    """Veb holati (kvotasiz): 'sale' (Fragment'da sotuvda), 'acct' (t.me da akkaunt/kanal bor), 'none' (yo'q),
+    'limit' (t.me 429) yoki None (xato)."""
     async with sem:
         try:
-            st = (await fragment_status(client, name)).lower()
-            if st and "unavailable" not in st and "sold" not in st and ("avail" in st or "auction" in st or "sale" in st):
-                return "sale"
+            if frag:
+                st = (await fragment_status(client, name)).lower()
+                if st and "unavailable" not in st and "sold" not in st and ("avail" in st or "auction" in st or "sale" in st):
+                    return "sale"
             r = await client.get(f"https://t.me/{name}")
             if r.status_code == 429:
-                return None
+                return "limit"
+            if r.status_code != 200 or "tgme_" not in r.text:
+                return None   # xato sahifani "bo'sh" deb o'ylamaymiz
             return "acct" if "tgme_page_title" in r.text else "none"
         except Exception:
             return None
         finally:
-            await asyncio.sleep(random.uniform(0.8, 1.6))
+            await asyncio.sleep(random.uniform(0.3, 0.7))
 
 
 async def web_loop(app):
-    """Telegram tekshiruvlari (6 soat) oralig'ida Fragment/t.me ni tez-tez ko'rib chiqadi.
-    Username 'band'dan 'yo'q'ga o'tsa (bo'shashi mumkin), darhol Telegram bilan tasdiqlash/egallash navbatga qo'yiladi."""
-    await asyncio.sleep(90)
+    """t.me ni tez-tez, Fragment'ni FRAG_EVERY da bir ko'rib chiqadi.
+    Username 'band'dan 'yo'q'ga o'tsa (bo'shashi mumkin), darhol Telegram bilan tasdiqlab egallaydi."""
+    await asyncio.sleep(15)
+    frag_at, saved_at = 0.0, 0.0
     while True:
         try:
             if watch:
+                frag = time.time() - frag_at >= FRAG_EVERY
+                if frag:
+                    frag_at = time.time()
+                changed = False
                 async with httpx.AsyncClient(headers=HEADERS, timeout=15) as client:
-                    for name in sorted(watch, key=lambda n: seen.get(n, 0.0)):
+                    for name in list(watch):
                         if name not in watch:
                             continue
-                        st = await web_state(client, name)
+                        st = await web_state(client, name, frag)
+                        if st == "limit":
+                            await asyncio.sleep(60)
+                            continue
                         if st is None:
-                            await asyncio.sleep(20)
                             continue
                         prev = webstate.get(name)
-                        webstate[name] = st
+                        if st == "none" and prev == "sale" and not frag:
+                            continue   # sotuvdagi username t.me da ko'rinmaydi
+                        if st != prev:
+                            webstate[name] = st
+                            changed = True
                         if prev == "acct" and st == "none":
-                            seen[name] = 0.0   # darhol Telegram bilan tekshiriladi (kvota hisobidan)
-                            log.info("@%s: veb holati o'zgardi (band -> yo'q), darhol tekshiriladi", name)
+                            log.info("@%s: band -> yo'q, darhol tekshiriladi", name)
+                            start_urgent(app, name)
                         elif st == "sale" and prev not in (None, "sale"):
                             await notify(app, OWNER_ID, f"💎 @{name} Fragment'da sotuvga chiqdi.")
-                conf["web"] = {k: v for k, v in webstate.items() if k in watch}
-                save_conf()
+                if changed and time.time() - saved_at > 60:
+                    saved_at = time.time()
+                    conf["web"] = {k: v for k, v in webstate.items() if k in watch}
+                    save_conf()
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -859,7 +925,7 @@ async def wipe(msg):
     try:
         await msg.delete()
     except Exception:
-        log.debug("e'tiborsiz xato", exc_info=True)
+        pass
 
 
 def new_session():
@@ -877,12 +943,12 @@ async def drop_login(ud, full=False):
         try:
             await lc.disconnect()
         except Exception:
-            log.debug("e'tiborsiz xato", exc_info=True)
+            pass
     if sess and sess not in accs:
         try:
             os.remove(sess + ".session")
         except Exception:
-            log.debug("e'tiborsiz xato", exc_info=True)
+            pass
     for k in ("phone", "hash", "lcreds"):
         ud.pop(k, None)
 
@@ -946,22 +1012,22 @@ async def finish_login(msg, ctx):
         try:
             await lc.log_out()
         except Exception:
-            log.debug("e'tiborsiz xato", exc_info=True)
+            pass
         try:
             os.remove(session + ".session")
         except Exception:
-            log.debug("e'tiborsiz xato", exc_info=True)
+            pass
         await msg.reply_text(f"Akkauntlar limiti to'ldi ({MAX_ACCOUNTS} ta).", reply_markup=menu())
         return
     if any(a.tg_id == me.id for a in accs.values()):
         try:
             await lc.log_out()
         except Exception:
-            log.debug("e'tiborsiz xato", exc_info=True)
+            pass
         try:
             os.remove(session + ".session")
         except Exception:
-            log.debug("e'tiborsiz xato", exc_info=True)
+            pass
         await msg.reply_text("Bu akkaunt allaqachon qo'shilgan.", reply_markup=menu())
         return
     label = (me.first_name or "").strip()
@@ -1036,34 +1102,13 @@ async def auth_step(update: Update, ctx: ContextTypes.DEFAULT_TYPE, mode):
             await drop_login(ud)
             await msg.reply_text(f"Juda ko'p urinish. {fmt_wait(e.seconds)}dan keyin qayta urining.")
             return
-        except errors.PhoneNumberFloodError:
-            await drop_login(ud)
-            await msg.reply_text(
-                "Bu raqamga juda ko'p kod so'ralgan, Telegram vaqtincha to'sdi. "
-                "Kamida 24-48 soat hech narsa qilmang, keyin bitta marta urining."
-            )
-            return
-        except errors.PhoneNumberBannedError:
-            await drop_login(ud)
-            await msg.reply_text("Bu raqam Telegram tomonidan bloklangan. Boshqa (haqiqiy SIM) raqam bilan urining.")
-            return
         except Exception as e:
             await drop_login(ud)
             await msg.reply_text(f"Xato: {type(e).__name__}")
             return
         secure(session + ".session")
         ud.update(phone=phone, hash=sent.phone_code_hash, mode="code")
-        _kind = type(getattr(sent, "type", None)).__name__
-        _where = {
-            "SentCodeTypeApp": "📲 Kod shu raqam bilan kirilgan Telegram ilovasidagi rasmiy «Telegram» chatiga yuborildi (SMS emas). Chatni qo'lda oching.",
-            "SentCodeTypeSms": "💬 Kod SMS bilan yuborildi.",
-            "SentCodeTypeCall": "📞 Kod qo'ng'iroq orqali aytiladi.",
-            "SentCodeTypeFlashCall": "📞 Flash-qo'ng'iroq orqali yuborildi.",
-            "SentCodeTypeMissedCall": "📞 Javobsiz qo'ng'iroq raqamining oxirgi raqamlari kod bo'ladi.",
-            "SentCodeTypeEmailCode": "✉️ Kod email'ga yuborildi.",
-        }.get(_kind, f"Yuborish usuli: {_kind}")
         await msg.reply_text(
-            f"{_where}\n\n"
             "Kod yuborildi ✅\n\n"
             "Kodni raqamlar orasiga bo'sh joy qo'yib yuboring, masalan:\n"
             "1 2 3 4 5\n\n"
@@ -1461,13 +1506,13 @@ def gate_targets(msg):
                 if getattr(b, "url", None):
                     urls.append(b.url)
     except Exception:
-        log.debug("e'tiborsiz xato", exc_info=True)
+        pass
     try:
         for ent, _ in (msg.get_entities_text() or []):
             if isinstance(ent, T.MessageEntityTextUrl):
                 urls.append(ent.url)
     except Exception:
-        log.debug("e'tiborsiz xato", exc_info=True)
+        pass
     urls.append(msg.raw_text or "")
     out = []
     for u in urls:
@@ -1489,7 +1534,7 @@ async def autojoin(a, g, msg):
         try:
             labels = " ".join((b.text or "") for row in (msg.buttons or []) for b in row).lower()
         except Exception:
-            log.debug("e'tiborsiz xato", exc_info=True)
+            pass
         if not any(w in text or w in labels for w in GATE_WORDS):
             return
         targets = gate_targets(msg)
@@ -1593,7 +1638,7 @@ def attach_handlers(a):
             if conf.get("autojoin", True):
                 sender = await event.get_sender()
                 if isinstance(sender, T.User) and sender.bot:
-                    spawn(autojoin(a, g, msg))
+                    asyncio.create_task(autojoin(a, g, msg))
         except Exception:
             log.exception("xabar hodisasi")
 
@@ -2134,13 +2179,14 @@ INTERVALS = {
     "fallback_pause": (FALLBACK_PAUSE, "⏸ Noma'lum cheklov pauzasi", "sababi aniqlanmagan cheklovda qancha kutilsin"),
 }
 IV_MIN, IV_MAX = 5 * 60, 30 * 86400
+IV_MINS = {"web_every": 60}
 
 
 def iv(key):
     """Sozlamadagi vaqt oralig'i (soniya); noto'g'ri bo'lsa standart qiymat."""
     try:
         v = float(conf.get("intervals", {}).get(key))
-        if IV_MIN <= v <= IV_MAX:
+        if IV_MINS.get(key, IV_MIN) <= v <= IV_MAX:
             return v
     except (TypeError, ValueError):
         pass
@@ -2415,10 +2461,7 @@ async def spambot_check(a):
     return "unknown", text, None
 
 
-unsure_ask = {}   # {session: oxirgi "tushunarsiz javob" so'ralgan vaqt}
-
-
-async def ask_spam_until(a, why, suggest=None, snippet="", unsure=False):
+async def ask_spam_until(a, why, suggest=None, snippet=""):
     """Egasidan so'raydi: cheklov qachongacha? (sana/soat kiritiladi, o'sha kundan yozish boshlanadi)"""
     rows = [
         [InlineKeyboardButton("📅 Sana va soat kiritish", callback_data=f"spq:{a.session}")],
@@ -2430,10 +2473,6 @@ async def ask_spam_until(a, why, suggest=None, snippet="", unsure=False):
                                              callback_data=f"spu:{a.session}:{int(suggest)}")])
     text = (f"⚠️ {a.label or a.session}: Telegram akkauntni spam deb cheklagan ({why}). "
             "Guruhlarga yozish to'xtatildi.\n\nCheklov qachongacha? Sana va soatni kiriting, o'sha kundan boshlayman.")
-    if unsure:
-        text = (f"❓ {a.label or a.session}: @SpamBot javobini aniq tushuna olmadim.\n\n"
-                "Akkaunt cheklangan bo'lsa, «📅 Sana va soat kiritish» orqali qachongacha ekanini yozing. "
-                "Cheklov bo'lmasa, «▶️ Cheklov yo'q» ni bosing.")
     if snippet:
         text += "\n\n@SpamBot javobi:\n" + snippet[:400]
     log_event(f"⚠️ {a.label or a.session}: spam cheklovi, muddat so'raldi")
@@ -2472,10 +2511,6 @@ async def apply_spam_result(a, state, text, until, why, manual=False):
             await ask_spam_until(a, why, None, text)
     elif manual:
         await notify(app, OWNER_ID, f"⚠️ @SpamBot javobini tushunmadim: {text[:300]}", force=True)
-    elif not a.spam and len(text) > 25 and now - unsure_ask.get(a.session, 0) >= 12 * 3600:
-        # javob "cheklov yo'q" ham emas, tanilgan "cheklangan" ham emas: jim qolmaymiz, egasidan so'raymiz
-        unsure_ask[a.session] = now
-        await ask_spam_until(a, "@SpamBot javobi tushunarsiz", None, text, unsure=True)
 
 
 async def spam_probe(a, manual=False, why="@SpamBot javobi"):
@@ -2536,25 +2571,10 @@ async def spam_loop(app):
 
 # ---------- bot (faqat egasi uchun) ----------
 async def start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    if ctx.args and ctx.args[0] == "addacc":     # Mini App dagi "Akkaunt qo'shish" tugmasi
-        await begin_login(update.message, ctx)
-        return
     await update.message.reply_text(
         "Matn ichida @ bilan boshlangan usernamelarni yuboring "
         f"(masalan @durov @test, bir martada {MAX_CHECK} tagacha).\n"
         "Menyu pastdagi ⊞ tugmasida.",
-        reply_markup=menu(),
-    )
-
-
-async def stop_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    """Joriy jarayonni (akkaunt qo'shish, matn kiritish va h.k.) bekor qilib, asosiy menyuga qaytaradi."""
-    ud = ctx.user_data
-    busy = bool(ud.get("mode") or ud.get("lc"))
-    await drop_login(ud, full=True)
-    ud.clear()
-    await update.message.reply_text(
-        "⏹ Jarayon to'xtatildi. Asosiy menyuga qaytdingiz." if busy else "Hozir bajarilayotgan jarayon yo'q. Asosiy menyu:",
         reply_markup=menu(),
     )
 
@@ -2687,7 +2707,7 @@ async def do_action(data, msg, ctx):
             try:
                 st = await member_state(a, await a.client.get_input_entity(x["id"]))
             except Exception:
-                log.debug("e'tiborsiz xato", exc_info=True)
+                pass
             if st == "notmember":
                 lines.append(f"❌ {x['title']} — akkaunt a'zo emas")
                 continue
@@ -2807,7 +2827,7 @@ async def do_action(data, msg, ctx):
         await msg.reply_text(
             f"{name}: hozir {fmt_iv(iv(key))}.\n{hint}.\n\n"
             "Yangi qiymatni yuboring. Masalan: 6 soat, 30 daqiqa, 1 kun (faqat raqam yozsangiz, soat hisoblanadi). "
-            f"Eng kami {IV_MIN // 60} daqiqa, eng ko'pi {IV_MAX // 86400} kun. "
+            f"Eng kami {IV_MINS.get(data[6:], IV_MIN) // 60} daqiqa, eng ko'pi {IV_MAX // 86400} kun. "
             f"Standart holatga qaytarish: 0. (Standart: {fmt_iv(d)})"
         )
     elif data == "setjoin":
@@ -2938,7 +2958,7 @@ async def handle_watch(update: Update, names):
             try:
                 await msg.edit_text(f"🎯 Kuzatuvga qo'shildi. Ma'lumot: {i}/{len(todo)}...")
             except Exception:
-                log.debug("e'tiborsiz xato", exc_info=True)
+                pass
     await send_chunks(msg, update, [res[n] for n in names])
 
 
@@ -2996,9 +3016,9 @@ async def handle(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             sec = parse_duration(t)
             if sec is None and re.fullmatch(r"\d+", t):
                 sec = int(t) * 3600
-            if sec is None or not IV_MIN <= sec <= IV_MAX:
+            if sec is None or not IV_MINS.get(key, IV_MIN) <= sec <= IV_MAX:
                 await update.message.reply_text(
-                    f"Noto'g'ri qiymat. Masalan: 6 soat, 30 daqiqa, 1 kun ({IV_MIN // 60} daqiqadan {IV_MAX // 86400} kungacha)."
+                    f"Noto'g'ri qiymat. Masalan: 6 soat, 30 daqiqa, 1 kun ({IV_MINS.get(key, IV_MIN) // 60} daqiqadan {IV_MAX // 86400} kungacha)."
                 )
                 return
         ivs = conf.setdefault("intervals", {})
@@ -3135,7 +3155,7 @@ async def handle(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
                 )
                 break
             except Exception:
-                log.debug("e'tiborsiz xato", exc_info=True)
+                pass
     if added:
         notes.append(f"🎯 Jami {added} ta username kuzatuvga qo'shildi.")
 
@@ -3181,17 +3201,10 @@ async def handle(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 bg_tasks = set()
 
 
-def _task_done(t):
-    bg_tasks.discard(t)
-    if not t.cancelled() and t.exception():
-        log.error("fon vazifa xatosi: %r", t.exception())
-
-
 def spawn(coro):
     t = asyncio.create_task(coro)
     bg_tasks.add(t)
-    t.add_done_callback(_task_done)
-    return t
+    t.add_done_callback(bg_tasks.discard)
 
 
 async def fill_meta(names):
@@ -3200,7 +3213,7 @@ async def fill_meta(names):
             meta[n] = await describe(n)
 
 
-def verify_init_data(init_data, max_age=6 * 3600):
+def verify_init_data(init_data, max_age=86400):
     """Telegram Web App initData imzosini tekshiradi; to'g'ri bo'lsa foydalanuvchi (dict)."""
     try:
         pairs = dict(parse_qsl(init_data, keep_blank_values=True))
@@ -3227,12 +3240,6 @@ async def api_state(request):
     now = time.time()
     return web.json_response({
         "now": now,
-        "bot": BOT_USERNAME,
-        "stats": dict(stats),
-        "hourly": {"used": sum(1 for a in accs.values() if role_has(a, "post") for t in a.sent if t > now - 3600),
-                   "cap": POST_HOURLY_CAP * len(live("post"))},
-        "settings": {"autojoin": bool(conf.get("autojoin", True)), "auto_drop": bool(conf.get("auto_drop", True)),
-                     "post": bool(posts["on"]), "bl": bool(bl["on"])},
         "max": MAX_WATCH,
         "cycle": cycle_estimate(),
         "watch": [{"name": n, "info": meta.get(n, ""), "t": seen.get(n)} for n in watch],
@@ -3289,131 +3296,6 @@ async def api_add(request):
     if todo:
         spawn(fill_meta(todo))
     return web.json_response({"added": todo, "skipped": [res[n] for n in names if n not in todo]})
-
-
-group_web_lock = asyncio.Lock()
-
-
-async def api_group_add(request):
-    try:
-        body = await request.json()
-    except Exception:
-        return web.json_response({"error": "Noto'g'ri so'rov"}, status=400)
-    text = str(body.get("names", ""))[:4000]
-    names = []
-    for a1, a2 in GROUP_RE.findall(text):
-        n = (a1 or a2).lower()
-        if n != "joinchat" and n not in names:
-            names.append(n)
-    names = names[:20]
-    if not names:
-        return web.json_response({"error": "Guruh username yoki t.me havola topilmadi (maxfiy + havolalar ishlamaydi)."}, status=400)
-    if not live("post"):
-        return web.json_response({"error": "Avval botda 📣 avto post rolidagi akkaunt qo'shing (🔑)."}, status=409)
-    if group_web_lock.locked():
-        return web.json_response({"error": "Oldingi so'rov hali tugamadi, biroz kuting."}, status=429)
-    async with group_web_lock:
-        lines, added = [], 0
-        for n in names:
-            if len(groups) >= MAX_GROUPS:
-                lines.append(f"⚠️ @{n}: limit ({MAX_GROUPS}) to'ldi")
-                continue
-            g, line = await resolve_group(n)
-            if g:
-                add_group(g)
-                added += 1
-            lines.append(line)
-    return web.json_response({"added": added, "lines": lines})
-
-
-web_gcache = {}   # {str(id): {id, title, acc}} - oxirgi yuklangan akkaunt guruhlari
-
-
-async def api_group_dialogs(request):
-    if not live("post"):
-        return web.json_response({"error": "Avval botda 📣 avto post rolidagi akkaunt qo'shing (🔑)."}, status=409)
-    if group_web_lock.locked():
-        return web.json_response({"error": "Oldingi so'rov hali tugamadi, biroz kuting."}, status=429)
-    async with group_web_lock:
-        found = (await list_dialog_groups())[:40]
-    web_gcache.clear()
-    for x in found:
-        web_gcache[str(x["id"])] = x
-    return web.json_response({"items": [{"id": str(x["id"]), "title": x["title"]} for x in found]})
-
-
-async def api_group_import(request):
-    try:
-        body = await request.json()
-    except Exception:
-        return web.json_response({"error": "Noto'g'ri so'rov"}, status=400)
-    ids = [str(i) for i in (body.get("ids") or [])][:40]
-    if not ids:
-        return web.json_response({"error": "Guruh tanlanmadi"}, status=400)
-    if group_web_lock.locked():
-        return web.json_response({"error": "Oldingi so'rov hali tugamadi, biroz kuting."}, status=429)
-    lines, done = [], []
-    async with group_web_lock:
-        for i in ids:
-            x = web_gcache.get(i)
-            if not x:
-                lines.append("⚠️ Ro'yxat eskirgan, 📥 tugmasini qayta bosing.")
-                break
-            if i in groups:
-                done.append(i)
-                continue
-            if len(groups) >= MAX_GROUPS:
-                lines.append(f"⚠️ Limit ({MAX_GROUPS}) to'ldi")
-                break
-            a = accs.get(x["acc"])
-            if not a or not a.auth:
-                lines.append(f"❌ {x['title']}: akkaunt ulanmagan")
-                continue
-            st = "ok"
-            try:
-                st = await member_state(a, await a.client.get_input_entity(x["id"]))
-            except Exception:
-                log.debug("e'tiborsiz xato", exc_info=True)
-            if st == "notmember":
-                lines.append(f"❌ {x['title']}: akkaunt a'zo emas")
-                continue
-            g = new_group(x["id"], x["title"], x["acc"])
-            tail = ""
-            if isinstance(st, tuple):
-                g["pause_until"], g["kind"] = st
-                g["notify_resume"] = st[0] < FOREVER
-                tail = f" (⛔ {PAUSE_UZ.get(st[1], st[1])})"
-            add_group(g)
-            done.append(i)
-            lines.append(f"✅ {x['title']}{tail}")
-            await asyncio.sleep(0.3)
-    return web.json_response({"done": done, "lines": lines or ["Hammasi allaqachon qo'shilgan."]})
-
-
-async def api_toggle(request):
-    try:
-        key = str((await request.json()).get("key", ""))
-    except Exception:
-        return web.json_response({"error": "Noto'g'ri so'rov"}, status=400)
-    if key in ("autojoin", "auto_drop"):
-        conf[key] = not conf.get(key, True)
-        save_conf()
-    elif key == "post":
-        if posts["on"]:
-            posts["on"] = False
-        else:
-            if not posts["texts"]:
-                return web.json_response({"error": "Avval botda 📣 Post matni orqali matn qo'shing."}, status=409)
-            if not groups:
-                return web.json_response({"error": "Avval guruh qo'shing."}, status=409)
-            if not live("post"):
-                return web.json_response({"error": "Avval 📣 avto post rolidagi akkaunt qo'shing (🔑)."}, status=409)
-            posts["on"] = True
-            posts["next_cycle"] = 0.0
-        save_posts()
-    else:
-        return web.json_response({"error": "Noma'lum sozlama"}, status=400)
-    return web.json_response({"ok": True})
 
 
 async def api_remove(request):
@@ -3557,10 +3439,6 @@ def make_web():
         web.get("/api/state", api_state),
         web.post("/api/add", api_add),
         web.post("/api/remove", api_remove),
-        web.post("/api/groups/add", api_group_add),
-        web.post("/api/toggle", api_toggle),
-        web.get("/api/groups/dialogs", api_group_dialogs),
-        web.post("/api/groups/import", api_group_import),
         web.post("/api/recheck", api_recheck),
         web.post("/api/bl/toggle", api_bl_toggle),
         web.post("/api/bl/sync", api_bl_sync),
@@ -3641,21 +3519,10 @@ async def section_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 async def setup_ui(application):
     """Chap ko'k menyu: har bir bo'lim alohida buyruq (faqat egasi ko'radi)."""
     try:
-        # "/" ro'yxatida faqat ikkita buyruq qoladi
-        short = [BotCommand("start", "Botni ishga tushirish va menyu"), BotCommand("stop", "Jarayonni to'xtatib, menyuga qaytish")]
-        await application.bot.set_my_commands(short, scope=BotCommandScopeChat(chat_id=OWNER_ID))
-        try:
-            await application.bot.delete_my_commands()   # eski umumiy ro'yxat bo'lsa, tozalanadi
-        except Exception:
-            log.debug("e'tiborsiz xato", exc_info=True)
-        if WEB_ON:
-            # Pastdagi chap tugma (xabar yozish maydoni yonidagi "Menu") web sahifani to'g'ridan-to'g'ri ochadi
-            await application.bot.set_chat_menu_button(
-                chat_id=OWNER_ID,
-                menu_button=MenuButtonWebApp(text="Kuzatuv", web_app=WebAppInfo(url=WEBAPP_URL)),
-            )
-        else:
-            await application.bot.set_chat_menu_button(chat_id=OWNER_ID, menu_button=MenuButtonCommands())
+        await application.bot.set_my_commands(
+            [BotCommand(c, d) for c, d in COMMANDS], scope=BotCommandScopeChat(chat_id=OWNER_ID)
+        )
+        await application.bot.set_chat_menu_button(chat_id=OWNER_ID, menu_button=MenuButtonCommands())
     except Exception as e:
         log.warning("menyu o'rnatilmadi: %s", e)
 
@@ -3664,12 +3531,7 @@ async def on_error(update, ctx: ContextTypes.DEFAULT_TYPE):
     log.error("Handler xatosi", exc_info=ctx.error)
 
 
-BOT_USERNAME = ""
-
-
 async def post_init(application):
-    global BOT_USERNAME
-    BOT_USERNAME = getattr(application.bot, "username", "") or ""
     load_accs()
     for a in list(accs.values()):
         try:
@@ -3697,7 +3559,7 @@ async def post_init(application):
 
 
 async def post_shutdown(application):
-    for t in application.bot_data.get("tasks", []):
+    for t in [*application.bot_data.get("tasks", []), *urgent.values()]:
         t.cancel()
     runner = application.bot_data.get("web")
     if runner:
@@ -3707,7 +3569,7 @@ async def post_shutdown(application):
             try:
                 await a.client.disconnect()
             except Exception:
-                log.debug("e'tiborsiz xato", exc_info=True)
+                pass
 
 
 app = (
@@ -3720,7 +3582,6 @@ app = (
 )
 OWNER_ONLY = filters.User(user_id=OWNER_ID) & filters.ChatType.PRIVATE
 app.add_handler(CommandHandler("start", start, filters=OWNER_ONLY))
-app.add_handler(CommandHandler("stop", stop_cmd, filters=OWNER_ONLY))
 app.add_handler(CommandHandler(list(SECTIONS), section_cmd, filters=OWNER_ONLY))
 app.add_handler(CallbackQueryHandler(on_button))   # ichida egasi tekshiriladi
 app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND & OWNER_ONLY, handle))
