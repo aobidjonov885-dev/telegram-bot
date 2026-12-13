@@ -3517,12 +3517,14 @@ async def section_cmd(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 
 async def setup_ui(application):
-    """Chap ko'k menyu: har bir bo'lim alohida buyruq (faqat egasi ko'radi)."""
+    """Chap ko'k tugma: Kuzatuv mini app (web yo'q bo'lsa buyruqlar menyusi). Buyruqlar / orqali ishlaydi."""
     try:
         await application.bot.set_my_commands(
             [BotCommand(c, d) for c, d in COMMANDS], scope=BotCommandScopeChat(chat_id=OWNER_ID)
         )
-        await application.bot.set_chat_menu_button(chat_id=OWNER_ID, menu_button=MenuButtonCommands())
+        button = (MenuButtonWebApp("Kuzatuv", WebAppInfo(url=f"{WEBAPP_URL}/?tab=kuzatuv"))
+                  if WEB_ON else MenuButtonCommands())
+        await application.bot.set_chat_menu_button(chat_id=OWNER_ID, menu_button=button)
     except Exception as e:
         log.warning("menyu o'rnatilmadi: %s", e)
 
