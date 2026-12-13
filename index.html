@@ -445,6 +445,7 @@ function render(s) {
     mid.append(h("b", "", "@" + w.name), h("small", "", w.info || "Faollik ma'lumoti yo'q"));
     const right = h("div", "right");
     right.append(h("small", "", age === null ? "kutilmoqda" : ago(age) + " oldin"));
+    if (w.w) right.append(h("small", "", "t.me: " + ago(Math.max(0, s.now - w.w)) + " oldin"));
     const del = h("button", "x", "O'chirish");
     del.onclick = () => remove(w.name);
     right.append(del);

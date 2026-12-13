@@ -560,9 +560,10 @@ async def claim_with(a, name):
         except Exception:
             log.debug("e'tiborsiz xato", exc_info=True)
         raise
-    if CLAIM_TEXT:
+    post = conf.get("claim_text", CLAIM_TEXT)
+    if post:
         try:
-            await c.send_message(inp, CLAIM_TEXT)
+            await c.send_message(inp, post, parse_mode=None)
         except Exception as e:   # username olindi: post yozilmasa ham kanal qoladi
             log.warning("@%s: kanalga post yozilmadi: %s", name, e)
     return "kanal"
@@ -604,6 +605,8 @@ async def claim(name, first=None):
 claim_lock = asyncio.Lock()   # bitta username ikki marta egallanmasin
 urgent = {}        # {username: task}
 urgent_last = {}   # {username: oxirgi shoshilinch urinish vaqti}
+alerted = {}       # {username: "bo'shaganga o'xshaydi" xabari yuborilgan vaqt}
+webseen = {}       # {username: oxirgi muvaffaqiyatli t.me tekshiruvi vaqti}
 
 
 async def check_one(app, name, a):
@@ -769,6 +772,7 @@ async def web_loop(app):
                             continue
                         if st is None:
                             continue
+                        webseen[name] = time.time()
                         prev = webstate.get(name)
                         if st == "none" and prev == "sale" and not frag:
                             continue   # sotuvdagi username t.me da ko'rinmaydi
@@ -778,6 +782,9 @@ async def web_loop(app):
                         if prev == "acct" and st == "none":
                             log.info("@%s: band -> yo'q, darhol tekshiriladi", name)
                             start_urgent(app, name)
+                            if time.time() - alerted.get(name, 0.0) >= URGENT_COOLDOWN:
+                                alerted[name] = time.time()
+                                await notify(app, OWNER_ID, f"👀 @{name} bo'shaganga o'xshaydi, tekshiryapman.")
                         elif st == "sale" and prev not in (None, "sale"):
                             await notify(app, OWNER_ID, f"💎 @{name} Fragment'da sotuvga chiqdi.")
                 if changed and time.time() - saved_at > 60:
@@ -2349,6 +2356,7 @@ def settings_view():
          InlineKeyboardButton("💾 Zaxirani hozir", callback_data="bakup")],
         [InlineKeyboardButton("🗑 Faol bo'lsa chiqarish: yoq/o'ch", callback_data="setdrop")],
         [InlineKeyboardButton("➕ Avto qo'shilish: yoq/o'ch", callback_data="setjoin")],
+        [InlineKeyboardButton("📝 Egallangan kanal matni", callback_data="setclaim")],
     ] + [[InlineKeyboardButton(v[1], callback_data=f"setiv:{k}")] for k, v in INTERVALS.items()]
     return text, InlineKeyboardMarkup(rows)
 
@@ -2877,6 +2885,12 @@ async def do_action(data, msg, ctx):
             f"Eng kami {IV_MINS.get(data[6:], IV_MIN) // 60} daqiqa, eng ko'pi {IV_MAX // 86400} kun. "
             f"Standart holatga qaytarish: 0. (Standart: {fmt_iv(d)})"
         )
+    elif data == "setclaim":
+        ctx.user_data["mode"] = "set_claim"
+        await msg.reply_text(
+            f"Hozirgi matn: {conf.get('claim_text', CLAIM_TEXT) or '(post yozilmaydi)'}\n\n"
+            "Egallangan kanalga yoziladigan yangi matnni yuboring. Post yozilmasin desangiz: 0"
+        )
     elif data == "setjoin":
         conf["autojoin"] = not conf.get("autojoin", True)
         save_conf()
@@ -3050,6 +3064,13 @@ async def handle(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(
             f"✅ {a.label or a.session}: {fmt_local(ts)} gacha guruhlarga yozmayman, o'sha vaqtdan boshlayman."
         )
+        return
+    if mode == "set_claim":
+        t = update.message.text.strip()
+        conf["claim_text"] = "" if t == "0" else t
+        save_conf()
+        ctx.user_data.pop("mode", None)
+        await update.message.reply_text("✅ Saqlandi: " + (conf["claim_text"] or "post yozilmaydi"))
         return
     if mode == "set_iv":
         key = ctx.user_data.get("iv_key")
@@ -3302,7 +3323,7 @@ async def api_state(request):
                      "post": bool(posts["on"]), "bl": bool(bl["on"])},
         "max": MAX_WATCH,
         "cycle": cycle_estimate(),
-        "watch": [{"name": n, "info": meta.get(n, ""), "t": seen.get(n)} for n in watch],
+        "watch": [{"name": n, "info": meta.get(n, ""), "t": seen.get(n), "w": webseen.get(n)} for n in watch],
         "accs": [
             {"label": a.label or a.session, "ok": a.auth, "claimed": a.claimed, "role": a.role,
              "blocks": {k: round(v) for k, v in a.block.items() if v > now},
