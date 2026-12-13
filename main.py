@@ -13,6 +13,8 @@ from telegram.ext import (
 )
 from telethon import TelegramClient, errors, events, utils
 from telethon.tl import types as T
+from telethon.tl.functions.channels import GetParticipantsRequest
+from telethon.tl.functions.contacts import ResolveUsernameRequest
 from telethon.tl.functions.channels import (
     CreateChannelRequest, UpdateUsernameRequest, DeleteChannelRequest, GetParticipantRequest, JoinChannelRequest,
     GetFullChannelRequest,
@@ -2357,6 +2359,7 @@ def settings_view():
         [InlineKeyboardButton("🗑 Faol bo'lsa chiqarish: yoq/o'ch", callback_data="setdrop")],
         [InlineKeyboardButton("➕ Avto qo'shilish: yoq/o'ch", callback_data="setjoin")],
         [InlineKeyboardButton("📝 Egallangan kanal matni", callback_data="setclaim")],
+        [InlineKeyboardButton("👻 Egasi o'chgan guruh xabari", callback_data="setghost")],
     ] + [[InlineKeyboardButton(v[1], callback_data=f"setiv:{k}")] for k, v in INTERVALS.items()]
     return text, InlineKeyboardMarkup(rows)
 
@@ -2885,6 +2888,14 @@ async def do_action(data, msg, ctx):
             f"Eng kami {IV_MINS.get(data[6:], IV_MIN) // 60} daqiqa, eng ko'pi {IV_MAX // 86400} kun. "
             f"Standart holatga qaytarish: 0. (Standart: {fmt_iv(d)})"
         )
+    elif data == "setghost":
+        ctx.user_data["mode"] = "set_ghost"
+        await msg.reply_text(
+            f"Hozirgi matn: {conf.get('ghost_text') or '(o' + chr(39) + 'chiq)'}\n\n"
+            "Xabar matnini yuboring. Egasi o'chgan guruh topilsa, sizga tugma bilan xabar beraman. O'chirish: 0"
+        )
+    elif data.startswith("ghost:"):
+        await msg.reply_text(await ghost_send(data[6:]))
     elif data == "setclaim":
         ctx.user_data["mode"] = "set_claim"
         await msg.reply_text(
@@ -3064,6 +3075,13 @@ async def handle(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(
             f"✅ {a.label or a.session}: {fmt_local(ts)} gacha guruhlarga yozmayman, o'sha vaqtdan boshlayman."
         )
+        return
+    if mode == "set_ghost":
+        t = update.message.text.strip()
+        conf["ghost_text"] = "" if t == "0" else t
+        save_conf()
+        ctx.user_data.pop("mode", None)
+        await update.message.reply_text("✅ Saqlandi." if conf["ghost_text"] else "⏸ O'chirildi.")
         return
     if mode == "set_claim":
         t = update.message.text.strip()
@@ -3755,6 +3773,99 @@ async def on_error(update, ctx: ContextTypes.DEFAULT_TYPE):
 BOT_USERNAME = ""
 
 
+GHOST_EVERY = 86400       # soniya: bitta username guruhini qayta ko'rish oralig'i
+ghost_busy = set()        # hozir yuborilayotgan guruhlar (ikki marta bosishdan himoya)
+
+
+async def ghost_owner(a, name):
+    """Guruh bo'lsa va egasi (egasi ko'rinmasa: barcha odam adminlari) o'chirilgan hisob bo'lsa True."""
+    res = await a.client(ResolveUsernameRequest(name))
+    chat = next((c for c in res.chats if getattr(c, "megagroup", False)), None)
+    if chat is None:
+        return False   # kanal adminlarini tashqaridan ko'rib bo'lmaydi
+    adm = await a.client(GetParticipantsRequest(chat, T.ChannelParticipantsAdmins(), 0, 100, 0))
+    users = {u.id: u for u in adm.users}
+    owner = next((users.get(x.user_id) for x in adm.participants
+                  if isinstance(x, T.ChannelParticipantCreator)), None)
+    if owner is not None:
+        return bool(owner.deleted)
+    ids = [getattr(x, "user_id", None) for x in adm.participants]
+    humans = [users[i] for i in ids if i in users and not users[i].bot]
+    return bool(humans) and all(u.deleted for u in humans)
+
+
+async def ghost_step(app):
+    """Matn kiritilgan bo'lsa, kuzatuvdagi bitta guruhni ko'radi. O'zi hech qayerga yozmaydi."""
+    if not conf.get("ghost_text"):
+        return
+    done = conf.setdefault("ghost_seen", {})
+    name = next((n for n in list(watch)
+                 if webstate.get(n) == "acct" and time.time() - done.get(n, 0.0) >= GHOST_EVERY), None)
+    if name is None:
+        return
+    a = await acquire("resolve", 60, "sniper")
+    if a is None:
+        return
+    try:
+        found = await ghost_owner(a, name)
+    except errors.FloodWaitError as e:
+        await set_block(a, "resolve", e.seconds)
+        return
+    except Exception as e:   # adminlar yopiq va h.k.
+        log.info("@%s: adminlarni ko'rib bo'lmadi: %s", name, type(e).__name__)
+        found = False
+    done[name] = time.time()
+    save_conf()
+    if found and name not in conf.get("ghost_sent", []):
+        await app.bot.send_message(
+            OWNER_ID,
+            f"👻 @{name} guruhining egasi o'chirilgan hisob.\nt.me/{name}\n\nXabaringiz:\n{conf['ghost_text']}",
+            reply_markup=InlineKeyboardMarkup(
+                [[InlineKeyboardButton("✉️ Qo'shilib, bir marta yozish", callback_data=f"ghost:{name}")]]),
+        )
+
+
+async def ghost_loop(app):
+    await asyncio.sleep(60)
+    while True:
+        try:
+            await ghost_step(app)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("ghost_loop xatosi")
+        await asyncio.sleep(60)
+
+
+async def ghost_send(name):
+    """Faqat egasi tugmani bosganda: guruhga qo'shilib, bir marta yozadi."""
+    text = conf.get("ghost_text")
+    sent = conf.setdefault("ghost_sent", [])
+    if not text:
+        return "Avval sozlamalarda xabar matnini kiriting."
+    if name in sent or name in ghost_busy:
+        return "Bu guruhga allaqachon yozilgan."
+    now = time.time()
+    a = next((a for a in (live("post") or live("sniper")) if a.block["post"] <= now), None)
+    if a is None:
+        return "Yozishga bo'sh akkaunt yo'q."
+    ghost_busy.add(name)
+    try:
+        ent = await a.client.get_input_entity(name)
+        await a.client(JoinChannelRequest(ent))
+        await a.client.send_message(ent, text, parse_mode=None)
+    except errors.FloodWaitError as e:
+        await set_block(a, "post", e.seconds)
+        return "Telegram vaqtincha cheklab qo'ydi, keyinroq urinib ko'ring."
+    except Exception as e:
+        return f"Yozilmadi: {type(e).__name__}"
+    finally:
+        ghost_busy.discard(name)
+    sent.append(name)
+    save_conf()
+    return f"✅ @{name} guruhiga yozildi."
+
+
 async def post_init(application):
     global BOT_USERNAME
     BOT_USERNAME = getattr(application.bot, "username", "") or ""
@@ -3776,6 +3887,7 @@ async def post_init(application):
         asyncio.create_task(bl_loop(application)),
         asyncio.create_task(report_loop(application)),
         asyncio.create_task(spam_loop(application)),
+        asyncio.create_task(ghost_loop(application)),
     ]
     print("Bot ishga tushdi. Faol akkauntlar:", len(live()), "/", len(accs), "| ma'lumotlar papkasi:", os.getcwd())
     if os.environ.get("RAILWAY_ENVIRONMENT_NAME") and not DATA_DIR:
